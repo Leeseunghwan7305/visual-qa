@@ -1,4 +1,4 @@
-# pr-visual-qa
+# visual-qa
 
 화면 작업이 끝나면 Claude가 **브라우저를 직접 눌러 검사**하고, 같은 흐름을 **장면별 자막(✅/❌)이 붙은 MP4 영상**으로 만들어 주는 Claude Code 플러그인입니다.
 코드를 실행하지 않는 사람(기획자 · 디자이너 · QA)에게 "무엇을 확인했고 결과가 어떤지"를 영상 하나로 보여 줄 수 있습니다.
@@ -34,18 +34,18 @@
 Claude Code에서:
 
 ```
-/plugin marketplace add Leeseunghwan7305/pr-visual-qa
-/plugin install pr-visual-qa@pr-visual-qa
+/plugin marketplace add Leeseunghwan7305/visual-qa
+/plugin install visual-qa@visual-qa
 ```
 
-업데이트: `/plugin marketplace update pr-visual-qa`
+업데이트: `/plugin marketplace update visual-qa`
 
 ## 처음 써 보기 (5분) — 공개 예시로
 
 플러그인에 공개 TodoMVC 데모(`https://demo.playwright.dev/todomvc`)용 예시 장면이 들어 있습니다. 회사 앱 없이 바로 돌려 볼 수 있습니다.
 
 ```
-/pr-visual-qa 예시 장면으로 영상 만들어줘
+/visual-qa 예시 장면으로 영상 만들어줘
 ```
 
 장면 5개(할 일 추가 · 남은 수 · 완료 체크 · Active 필터 · 휴대폰 폭)를 녹화해 `~/Desktop/qa/TodoMVC_예시_E2E_영상_<날짜>.mp4` 가 생깁니다.
@@ -55,10 +55,10 @@ Claude Code에서:
 1. **앱을 띄운다** — 로컬 개발 서버 (예: `npm run dev`)
 2. **검사를 부탁한다**
    ```
-   /pr-visual-qa 로그인 화면
+   /visual-qa 로그인 화면
    ```
    Claude가 바뀐 화면을 찾아 장면(S1, S2 …)을 제안하고, 확인한 뒤 장면 폴더를 만듭니다.
-   기본 위치는 `~/.pr-visual-qa/scenes/<프로젝트>/<기능>/` (저장소 밖, 개인 폴더)
+   기본 위치는 `~/.visual-qa/scenes/<프로젝트>/<기능>/` (저장소 밖, 개인 폴더)
 3. **결과를 받는다** — 장면별 ✅/❌, 콘솔 에러, 실패한 요청, 스크린샷
 4. **영상이 필요하면** "영상도 만들어줘" → `~/Desktop/qa/<제목>_E2E_영상_<날짜>.mp4`
 5. **화면이 바뀌면** "다시 찍어줘" — 저장된 장면으로 바로 다시 녹화

@@ -6,7 +6,7 @@
 // - 클립 = 테스트 하나, 장면 판정 done(id, pass) = 그 테스트 안의 확인. 클립은 순서대로, keep 데이터를 다음 클립에 넘긴다 (영상과 같음)
 // - 영상용 동작은 빠르게 바뀐다: W() 최대 150ms, look() 은 스크롤만, 자막은 안 씀
 // - 장면마다 콘솔 에러 · 실패한 요청(4xx · 5xx)을 모아 결과에 붙인다. 콘솔 에러가 있으면 실패 (--console warn 이면 경고만)
-// - @playwright/test 는 지금 폴더(프로젝트)에서 찾고, 없으면 --pw-root (또는 환경변수 PR_VISUAL_QA_PW_ROOT) 폴더 아래 프로젝트들의 설치본을 빌려 쓴다. 브라우저도 설치된 Chromium 을 쓴다
+// - @playwright/test 는 지금 폴더(프로젝트)에서 찾고, 없으면 --pw-root (또는 환경변수 VISUAL_QA_PW_ROOT) 폴더 아래 프로젝트들의 설치본을 빌려 쓴다. 브라우저도 설치된 Chromium 을 쓴다
 // - 결과: 장면별 ✅/❌ 요약 JSON (작업폴더/test/results.json)
 import fs from 'node:fs'
 import os from 'node:os'
@@ -33,7 +33,7 @@ if (!clips.length) throw new Error('돌릴 클립이 없습니다: ' + opt.only)
 // ── @playwright/test 찾기 ──
 function findPlaywright() {
   try { return createRequire(path.join(process.cwd(), 'x.js')).resolve('@playwright/test') } catch {}
-  const roots = [opt['pw-root'], process.env.PR_VISUAL_QA_PW_ROOT].filter(Boolean).map((r) => path.resolve(r))
+  const roots = [opt['pw-root'], process.env.VISUAL_QA_PW_ROOT].filter(Boolean).map((r) => path.resolve(r))
   for (const r of roots) {
     if (!fs.existsSync(r)) continue
     for (const proj of fs.readdirSync(r)) {
@@ -74,7 +74,7 @@ function specSource({ requirePath, resultsFile }) {
     const body = fs.readFileSync(path.join(sceneDir, c.name + '.body.js'), 'utf8')
     return `  { name: ${JSON.stringify(c.name)}, who: ${JSON.stringify(c.who || '')}, w: ${w}, h: ${h}, fresh: ${!!c.fresh}, body: async ({ p, BASE, W, cap, rule, done, click, look }) => {\n${helpers}\n${body}\n  } }`
   }).join(',\n')
-  return `// ${scene.title || feature} — pr-visual-qa 장면에서 만든 E2E 테스트 (장면 원본: scenes/${feature}/). 손으로 고치지 말고 장면을 고친 뒤 다시 만든다.
+  return `// ${scene.title || feature} — visual-qa 장면에서 만든 E2E 테스트 (장면 원본: scenes/${feature}/). 손으로 고치지 말고 장면을 고친 뒤 다시 만든다.
 const { test, expect } = require(${JSON.stringify(requirePath)});
 const fs = require('node:fs');
 
@@ -83,7 +83,7 @@ const KEEP = ${JSON.stringify(scene.keep || [])};
 const CONSOLE_WARN_ONLY = process.env.CONSOLE_WARN === '1';
 const RESULTS = ${resultsFile ? JSON.stringify(resultsFile) : 'null'};
 // 테스트가 실패하면 Playwright 가 워커를 새로 띄워 변수가 사라진다 → 넘길 데이터 · 결과는 파일에 둔다
-const STATE = require('node:path').join(require('node:os').tmpdir(), 'pr-visual-qa-${feature}-state.json');
+const STATE = require('node:path').join(require('node:os').tmpdir(), 'visual-qa-${feature}-state.json');
 const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };
 const CLIPS = [
 ${clipSrc}
@@ -152,7 +152,7 @@ if (!pw) {
   console.error('@playwright/test 를 찾지 못했습니다 — 프로젝트에 설치해도 되는지 사용자에게 먼저 묻는다 (npm i -D @playwright/test)')
   process.exit(1)
 }
-const work = path.join(os.tmpdir(), 'pr-visual-qa', feature, 'test')
+const work = path.join(os.tmpdir(), 'visual-qa', feature, 'test')
 fs.rmSync(work, { recursive: true, force: true })
 fs.mkdirSync(work, { recursive: true })
 const resultsFile = path.join(work, 'results.json').replace(/\\/g, '/')

@@ -22,7 +22,7 @@ const sceneDir = path.resolve(dir)
 const scene = JSON.parse(fs.readFileSync(path.join(sceneDir, 'scene.json'), 'utf8'))
 const feature = path.basename(sceneDir)
 const tag = opt.tag || ''
-const work = path.resolve(opt.work || path.join(os.tmpdir(), 'pr-visual-qa', feature, tag))
+const work = path.resolve(opt.work || path.join(os.tmpdir(), 'visual-qa', feature, tag))
 fs.mkdirSync(work, { recursive: true })
 const base = opt.base || scene.base
 if (!base) throw new Error('앱 주소가 없습니다 — scene.json 의 base 또는 --base 로 주세요 (예: http://localhost:3000)')
@@ -116,6 +116,6 @@ ${clips.join(',\n')}
 `
 const runDir = path.resolve(opt['run-dir'] || path.join(process.cwd(), '.playwright-mcp'))
 fs.mkdirSync(runDir, { recursive: true })
-const file = path.join(runDir, `pr-visual-qa-${feature}${tag ? '-' + tag : ''}.run.js`)
+const file = path.join(runDir, `visual-qa-${feature}${tag ? '-' + tag : ''}.run.js`)
 fs.writeFileSync(file, code, 'utf8')
 console.log(JSON.stringify({ run: file, work, clips: picked }, null, 1))

@@ -21,7 +21,7 @@ if (!dir) throw new Error('사용법: node compare.mjs <장면폴더> [--before 
 const sceneDir = path.resolve(dir)
 const scene = JSON.parse(fs.readFileSync(path.join(sceneDir, 'scene.json'), 'utf8'))
 const feature = path.basename(sceneDir)
-const root = path.join(os.tmpdir(), 'pr-visual-qa', feature)
+const root = path.join(os.tmpdir(), 'visual-qa', feature)
 const B = path.resolve(opt.before || path.join(root, 'before'))
 const A = path.resolve(opt.after || path.join(root, 'after'))
 const work = path.join(root, 'compare')

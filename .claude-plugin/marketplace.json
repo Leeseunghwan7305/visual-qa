@@ -1,10 +1,10 @@
 {
-  "name": "pr-visual-qa",
+  "name": "visual-qa",
   "owner": { "name": "이승환" },
   "description": "화면 검사 + 기획자용 E2E 영상 플러그인",
   "plugins": [
     {
-      "name": "pr-visual-qa",
+      "name": "visual-qa",
       "source": "./",
       "description": "Playwright 화면 검사 · 장면별 자막 MP4 녹화 · 전후 비교 영상"
     }

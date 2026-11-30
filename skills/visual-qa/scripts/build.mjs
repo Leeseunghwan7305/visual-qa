@@ -18,7 +18,7 @@ if (!dir) throw new Error('사용법: node build.mjs <장면폴더> [--work 작�
 const sceneDir = path.resolve(dir)
 const scene = JSON.parse(fs.readFileSync(path.join(sceneDir, 'scene.json'), 'utf8'))
 const feature = path.basename(sceneDir)
-const work = path.resolve(opt.work || path.join(os.tmpdir(), 'pr-visual-qa', feature))
+const work = path.resolve(opt.work || path.join(os.tmpdir(), 'visual-qa', feature))
 const outDir = path.resolve(opt.out || path.join(os.homedir(), 'Desktop', 'qa'))
 // 자막 글꼴 — scene.json 의 font 또는 --font, 없으면 운영체제 기본 한글 글꼴
 const FONT = opt.font || scene.font || (process.platform === 'win32' ? 'Malgun Gothic' : process.platform === 'darwin' ? 'Apple SD Gothic Neo' : 'Noto Sans CJK KR')
