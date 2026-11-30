@@ -195,7 +195,7 @@ node "<이 스킬 폴더>/scripts/wrap.mjs" <장면폴더> [--only clip2,clip3] 
 ### 9. 조립
 
 ```
-node "<이 스킬 폴더>/scripts/build.mjs" <장면폴더> [--small on] [--out 폴더] [--font 글꼴] [--zoom off] [--zoom-max 1.8]
+node "<이 스킬 폴더>/scripts/build.mjs" <장면폴더> [--small on] [--out 폴더] [--font 글꼴] [--zoom off] [--zoom-max 1.8] [--speed 1.5]
 ```
 
 - 시작 화면(제목 · 날짜 · 장면 수, 3초) → 클립들 → 끝 화면(N / N 통과, ❌ 목록, 3초)
@@ -204,6 +204,7 @@ node "<이 스킬 폴더>/scripts/build.mjs" <장면폴더> [--small on] [--out 
 - `--small on`: 1280 폭 · 낮은 화질, 이름 끝 `_small` (메신저용, 용량 약 1/5)
 - **확대**: `look()` 한 곳마다 0.4초에 걸쳐 키웠다가(최대 2.2배) 판정 자막이 뜬 뒤 돌아온다. 이미 화면 대부분인 곳(1.2배 미만)은 그대로. 끄려면 `--zoom off` 또는 scene.json `"zoom": false`, 최대 배율은 `"zoomMax": 1.8` · `--zoom-max`. 출력 JSON 의 `zooms` 가 확대한 횟수
 - 전후 비교 영상(compare.mjs)은 두 화면을 같은 크기로 보여야 해서 확대하지 않는다
+- **배속**: 기본 1.5배 (녹화는 보는 사람이 따라오게 일부러 느리게 찍는다). 자막 · 장 · 확대 시각도 같이 맞춘다. 그대로 보려면 `--speed 1` 또는 scene.json `"speed": 1` (0.5 ~ 4). 시작 · 끝 화면(3초)은 배속하지 않는다
 - 출력 JSON 의 `short`(2초 미만 장면)가 있으면 `W()` 를 늘려 다시 찍는다
 
 ### 10. 직접 보기

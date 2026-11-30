@@ -1,11 +1,12 @@
 // 녹화한 클립을 이어 붙여 MP4 하나를 만든다 — 시작 화면 · 장면 자막(글꼴로 선명하게) · 끝 요약 · 장(chapter).
 //
-//   node build.mjs <장면폴더> [--work 작업폴더] [--out 폴더] [--small on] [--zoom off] [--zoom-max 2.2]
+//   node build.mjs <장면폴더> [--work 작업폴더] [--out 폴더] [--small on] [--zoom off] [--zoom-max 2.2] [--speed 1.5]
 //
 // - 클립 순서 · 제목은 장면폴더의 scene.json 에서 읽는다
 // - 결과(판정 · 자막 시각)는 wrap.mjs 가 남긴 <clip>.storage.json 에서 꺼낸다
 // - 출력: --out (기본 바탕화면\qa) 에 <제목>_E2E_영상_<날짜>.mp4 하나. ❌ 장면이 있으면 그 순간 사진(png)도 같이 넣는다
 // - --small on: 1280 폭 · 낮은 화질 (메신저용, 용량 약 1/3)
+// - 배속: 기본 1.5배 (--speed · scene.json "speed", 1 이면 그대로). 자막 · 장 시각도 같이 맞춘다
 // - 확대: 장면의 look() 자리로 부드럽게 키웠다가 돌아온다 (zoom.mjs). --zoom off · scene.json "zoom": false 로 끈다
 import fs from 'node:fs'
 import os from 'node:os'
@@ -41,6 +42,9 @@ const title = scene.title || feature
 // 확대 — look() 한 곳을 영상에서 키운다. --zoom off 또는 scene.json "zoom": false 면 끈다, "zoomMax" 로 최대 배율 (기본 2.2)
 const ZOOM = opt.zoom !== 'off' && scene.zoom !== false
 const ZOOM_MAX = Number(opt['zoom-max'] || scene.zoomMax || 2.2)
+// 배속 — 녹화는 보는 사람이 따라오게 일부러 느리게 찍으니 영상은 빠르게 (기본 1.5배). --speed 1 · scene.json "speed": 1 이면 그대로
+const SPEED = Math.min(4, Math.max(0.5, Number(opt.speed || scene.speed || 1.5)))
+const atS = (t) => t / SPEED // 녹화 시각 → 배속 영상 시각
 
 const FFMPEG_FIX = process.platform === 'win32' ? 'winget install Gyan.FFmpeg (설치 후 터미널 다시 열기)' : process.platform === 'darwin' ? 'brew install ffmpeg (Homebrew 가 없으면 https://brew.sh)' : 'sudo apt install -y ffmpeg (또는 dnf · pacman)'
 function findBin(name) {
@@ -117,15 +121,16 @@ for (const c of clips) {
   const plan = ZOOM ? zoomPlan(m.zooms, vw, vh, { max: ZOOM_MAX }) : []
   const fit = zoomFilter(plan, vw, vh, fw, fh) || `scale=${fw}:${fh}:flags=lanczos`
   zoomCount += plan.length
-  run(['-i', c + '.webm', '-vf', `${fit},pad=${TW}:${TH}:(ow-iw)/2:(oh-ih)/2:color=${BG},setsar=1`, ...enc, mp4])
+  // 확대는 녹화 시각 기준으로 계산하고, 그 뒤에 배속 (setpts) — 자막 · 장 시각도 atS() 로 같이 줄인다
+  run(['-i', c + '.webm', '-vf', `${fit},pad=${TW}:${TH}:(ow-iw)/2:(oh-ih)/2:color=${BG},setsar=1${SPEED !== 1 ? `,setpts=PTS/${SPEED},fps=25` : ''}`, ...enc, mp4])
   const d = dur(path.join(work, mp4))
   const cs = m.caps || []
-  cs.forEach((x, i) => caps.push({ start: offset + x.at, end: offset + (i + 1 < cs.length ? cs[i + 1].at : d), html: x.text }))
+  cs.forEach((x, i) => caps.push({ start: offset + atS(x.at), end: offset + (i + 1 < cs.length ? atS(cs[i + 1].at) : d), html: x.text }))
   const byId = Object.fromEntries((m.R || []).map((r) => [r.id, r]))
   const marks = m.marks || []
   marks.forEach((x, i) => {
     const r = byId[x.id] || { pass: false, detail: m.error ? '도중 멈춤: ' + m.error.slice(0, 60) : '판정 없음' }
-    scenes.push({ id: x.id, text: strip(x.text), start: offset + x.at, end: offset + (i + 1 < marks.length ? marks[i + 1].at : d), pass: !!r.pass, detail: strip(r.detail || '') })
+    scenes.push({ id: x.id, text: strip(x.text), start: offset + atS(x.at), end: offset + (i + 1 < marks.length ? atS(marks[i + 1].at) : d), pass: !!r.pass, detail: strip(r.detail || '') })
   })
   if (m.error && !marks.length) scenes.push({ id: c, text: '클립 도중 멈춤', start: offset, end: offset + d, pass: false, detail: m.error.slice(0, 80) })
   parts.push(mp4); offset += d
@@ -176,7 +181,7 @@ for (const f of shots) fs.copyFileSync(path.join(work, f), path.join(outDir, `${
 
 console.log(JSON.stringify({
   mp4: path.join(outDir, name + '.mp4'), mb: +(fs.statSync(path.join(outDir, name + '.mp4')).size / 1e6).toFixed(1),
-  seconds: Math.round(total), scenes: scenes.length, passed: passN, failed: failed.map((s) => s.id), zooms: zoomCount,
+  seconds: Math.round(total), scenes: scenes.length, passed: passN, failed: failed.map((s) => s.id), zooms: zoomCount, speed: SPEED,
   short: scenes.filter((s) => s.end - s.start < 2).map((s) => s.id), failShots: shots.map((f) => `${name}_${f}`),
   errors: clips.filter((c) => meta[c].error).map((c) => `${c}: ${meta[c].error.slice(0, 120)}`),
 }, null, 1))
