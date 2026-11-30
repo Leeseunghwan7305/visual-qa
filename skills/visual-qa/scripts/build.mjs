@@ -37,8 +37,11 @@ const ASS_FILTER = process.platform === 'win32' ? "ass=burn.ass:fontsdir='C\\:/W
 const small = opt.small === 'on'
 const title = scene.title || feature
 
+const FFMPEG_FIX = process.platform === 'win32' ? 'winget install Gyan.FFmpeg (설치 후 터미널 다시 열기)' : process.platform === 'darwin' ? 'brew install ffmpeg (Homebrew 가 없으면 https://brew.sh)' : 'sudo apt install -y ffmpeg (또는 dnf · pacman)'
 function findBin(name) {
   try { execFileSync(name, ['-version'], { stdio: 'ignore' }); return name } catch {}
+  // macOS Homebrew · Linux 흔한 위치 (PATH 에 없을 때)
+  for (const d of ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/snap/bin']) { const f = path.join(d, name); if (process.platform !== 'win32' && fs.existsSync(f)) return f }
   const root = path.join(os.homedir(), 'AppData/Local/Microsoft/WinGet/Packages')
   if (fs.existsSync(root)) {
     for (const pkg of fs.readdirSync(root).filter((d) => /ffmpeg/i.test(d))) {
@@ -53,7 +56,7 @@ function findBin(name) {
       }
     }
   }
-  throw new Error(`${name} 를 찾지 못했습니다 — winget install Gyan.FFmpeg`)
+  throw new Error(`${name} 를 찾지 못했습니다 — ${FFMPEG_FIX}  (준비물 확인: node doctor.mjs)`)
 }
 const FF = findBin('ffmpeg')
 const FP = findBin('ffprobe')
