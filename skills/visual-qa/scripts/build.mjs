@@ -1,15 +1,17 @@
 // 녹화한 클립을 이어 붙여 MP4 하나를 만든다 — 시작 화면 · 장면 자막(글꼴로 선명하게) · 끝 요약 · 장(chapter).
 //
-//   node build.mjs <장면폴더> [--work 작업폴더] [--out 폴더] [--small on]
+//   node build.mjs <장면폴더> [--work 작업폴더] [--out 폴더] [--small on] [--zoom off] [--zoom-max 2.2]
 //
 // - 클립 순서 · 제목은 장면폴더의 scene.json 에서 읽는다
 // - 결과(판정 · 자막 시각)는 wrap.mjs 가 남긴 <clip>.storage.json 에서 꺼낸다
 // - 출력: --out (기본 바탕화면\qa) 에 <제목>_E2E_영상_<날짜>.mp4 하나. ❌ 장면이 있으면 그 순간 사진(png)도 같이 넣는다
 // - --small on: 1280 폭 · 낮은 화질 (메신저용, 용량 약 1/3)
+// - 확대: 장면의 look() 자리로 부드럽게 키웠다가 돌아온다 (zoom.mjs). --zoom off · scene.json "zoom": false 로 끈다
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
+import { zoomFilter, zoomPlan } from './zoom.mjs'
 
 const [dir, ...rest] = process.argv.slice(2)
 const opt = {}
@@ -36,6 +38,9 @@ const FONT = opt.font || scene.font || (process.platform === 'win32' ? 'Malgun G
 const ASS_FILTER = process.platform === 'win32' ? "ass=burn.ass:fontsdir='C\\:/Windows/Fonts'" : 'ass=burn.ass'
 const small = opt.small === 'on'
 const title = scene.title || feature
+// 확대 — look() 한 곳을 영상에서 키운다. --zoom off 또는 scene.json "zoom": false 면 끈다, "zoomMax" 로 최대 배율 (기본 2.2)
+const ZOOM = opt.zoom !== 'off' && scene.zoom !== false
+const ZOOM_MAX = Number(opt['zoom-max'] || scene.zoomMax || 2.2)
 
 const FFMPEG_FIX = process.platform === 'win32' ? 'winget install Gyan.FFmpeg (설치 후 터미널 다시 열기)' : process.platform === 'darwin' ? 'brew install ffmpeg (Homebrew 가 없으면 https://brew.sh)' : 'sudo apt install -y ffmpeg (또는 dnf · pacman)'
 function findBin(name) {
@@ -101,11 +106,19 @@ const parts = []; const scenes = []; const caps = []; const titles = []
 const card = (file) => { run(['-f', 'lavfi', '-i', `color=c=${BG}:s=${TW}x${TH}:d=${CARD}`, ...enc, file]); return file }
 parts.push(card('intro.mp4'))
 let offset = CARD
+let zoomCount = 0
 for (const c of clips) {
   const mp4 = c + '.mp4'
-  run(['-i', c + '.webm', '-vf', `scale=${TW}:${TH}:force_original_aspect_ratio=decrease:flags=lanczos,pad=${TW}:${TH}:(ow-iw)/2:(oh-ih)/2:color=${BG},setsar=1`, ...enc, mp4])
-  const d = dur(path.join(work, mp4))
   const m = meta[c]
+  // 이 클립 크기 → 결과 틀 안에 맞춘 크기 (휴대폰 클립은 가운데에, 둘레는 배경색)
+  const [vw, vh] = m.vw && m.vh ? [m.vw, m.vh] : probe(['-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', path.join(work, c + '.webm')]).split(',').map(Number)
+  const sf = Math.min(TW / vw, TH / vh)
+  const fw = Math.floor((vw * sf) / 2) * 2, fh = Math.floor((vh * sf) / 2) * 2
+  const plan = ZOOM ? zoomPlan(m.zooms, vw, vh, { max: ZOOM_MAX }) : []
+  const fit = zoomFilter(plan, vw, vh, fw, fh) || `scale=${fw}:${fh}:flags=lanczos`
+  zoomCount += plan.length
+  run(['-i', c + '.webm', '-vf', `${fit},pad=${TW}:${TH}:(ow-iw)/2:(oh-ih)/2:color=${BG},setsar=1`, ...enc, mp4])
+  const d = dur(path.join(work, mp4))
   const cs = m.caps || []
   cs.forEach((x, i) => caps.push({ start: offset + x.at, end: offset + (i + 1 < cs.length ? cs[i + 1].at : d), html: x.text }))
   const byId = Object.fromEntries((m.R || []).map((r) => [r.id, r]))
@@ -163,7 +176,7 @@ for (const f of shots) fs.copyFileSync(path.join(work, f), path.join(outDir, `${
 
 console.log(JSON.stringify({
   mp4: path.join(outDir, name + '.mp4'), mb: +(fs.statSync(path.join(outDir, name + '.mp4')).size / 1e6).toFixed(1),
-  seconds: Math.round(total), scenes: scenes.length, passed: passN, failed: failed.map((s) => s.id),
+  seconds: Math.round(total), scenes: scenes.length, passed: passN, failed: failed.map((s) => s.id), zooms: zoomCount,
   short: scenes.filter((s) => s.end - s.start < 2).map((s) => s.id), failShots: shots.map((f) => `${name}_${f}`),
   errors: clips.filter((c) => meta[c].error).map((c) => `${c}: ${meta[c].error.slice(0, 120)}`),
 }, null, 1))

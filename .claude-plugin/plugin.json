@@ -1,6 +1,6 @@
 {
   "name": "visual-qa",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "화면 작업을 Playwright로 검사하고, 같은 장면을 자막(✅/❌) 달린 MP4로 녹화해 기획자에게 보여 준다. 전후 비교 영상도.",
   "author": { "name": "이승환" },
   "keywords": ["e2e", "playwright", "visual-qa", "video", "demo", "pr", "qa"]

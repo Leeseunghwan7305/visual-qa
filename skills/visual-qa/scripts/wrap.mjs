@@ -77,7 +77,7 @@ ${clips.join(',\n')}
     }, state);
     ctx.setDefaultTimeout(8000); // 없는 요소를 오래 기다리지 않는다 — MCP 호출 시간 한도를 넘으면 브라우저가 닫힌다
     const p = await ctx.newPage();
-    const t0 = Date.now(); const marks = []; const R = []; const caps = []; const shots = [];
+    const t0 = Date.now(); const marks = []; const R = []; const caps = []; const shots = []; const zooms = [];
     const W = (ms = 700) => p.waitForTimeout(ms);
     const cap = async (html) => { if (p.url() === 'about:blank') await p.goto(BASE); caps.push({ at: (Date.now() - t0) / 1000, text: html }); if (DOMCAP) await p.evaluate((h) => sessionStorage.setItem('__cap', h), html).catch(() => {}); await W(250); };
     const rule = async (id, text) => { marks.push({ id, text, at: (Date.now() - t0) / 1000 }); await cap('<b style="color:#fbbf24">' + id + '</b> · ' + text); await W(900); };
@@ -87,10 +87,11 @@ ${clips.join(',\n')}
       await cap((pass ? '✅' : '❌') + ' <b>' + id + '</b> ' + (pass ? '통과' : '실패') + (detail ? ' · ' + detail : '')); await W(1400);
     };
     const click = async (loc) => { await loc.scrollIntoViewIfNeeded(); await loc.hover(); await W(350); await loc.click(); await W(600); };
-    // 확인하는 곳을 주황 테두리로 잠깐 강조
-    const look = async (loc, ms = 1300) => {
+    // 확인하는 곳을 주황 테두리로 잠깐 강조 — 그 자리 · 시각을 남겨 build.mjs 가 영상에서 확대한다 (look(loc, ms, { zoom: false }) 면 확대 안 함)
+    const look = async (loc, ms = 1300, o = {}) => {
       await loc.scrollIntoViewIfNeeded().catch(() => {});
       const b = await loc.boundingBox().catch(() => null);
+      if (b && o.zoom !== false) zooms.push({ at: (Date.now() - t0) / 1000, ms, x: b.x, y: b.y, w: b.width, h: b.height });
       if (b) await p.evaluate(([x, y, w, h, ms]) => { const d = document.createElement('div'); d.style.cssText = 'position:fixed;left:' + (x - 6) + 'px;top:' + (y - 6) + 'px;width:' + (w + 12) + 'px;height:' + (h + 12) + 'px;border:3px solid #f59e0b;border-radius:10px;box-shadow:0 0 0 4px rgba(245,158,11,.25);z-index:2147483645;pointer-events:none;transition:opacity .3s'; document.body.appendChild(d); setTimeout(() => { d.style.opacity = '0'; setTimeout(() => d.remove(), 300); }, ms); }, [b.x, b.y, b.width, b.height, ms]);
       await W(ms);
     };
@@ -103,7 +104,7 @@ ${clips.join(',\n')}
     }
     // 결과를 저장소에 넣고 storageState 로 파일에 내보낸다 (녹화 코드는 파일을 직접 쓸 수 없다)
     if (!p.url().startsWith(ORIGIN)) await p.goto(BASE).catch(() => {});
-    await p.evaluate((r) => localStorage.setItem('__e2e_result', JSON.stringify(r)), { R, marks, caps, error, shots }).catch(() => {});
+    await p.evaluate((r) => localStorage.setItem('__e2e_result', JSON.stringify(r)), { R, marks, caps, error, shots, zooms, vw: clip.w, vh: clip.h }).catch(() => {});
     const st = await ctx.storageState({ path: OUT + clip.name + '.storage.json' });
     const ls = (st.origins.find((o) => o.origin === ORIGIN) || { localStorage: [] }).localStorage;
     state = Object.fromEntries(ls.filter((x) => KEEP.includes(x.name)).map((x) => [x.name, x.value]));
