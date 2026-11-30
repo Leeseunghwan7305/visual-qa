@@ -27,7 +27,18 @@ const A = path.resolve(opt.after || path.join(root, 'after'))
 const work = path.join(root, 'compare')
 fs.rmSync(work, { recursive: true, force: true })
 fs.mkdirSync(work, { recursive: true })
-const outDir = path.resolve(opt.out || path.join(os.homedir(), 'Desktop', 'qa'))
+// 결과 폴더: --out > 환경변수 VISUAL_QA_OUT > 실제 바탕화면\qa (OneDrive 로 옮겨진 바탕화면도 찾음) > ~/visual-qa
+function desktopDir() {
+  const home = os.homedir()
+  const cands = []
+  for (const od of [process.env.OneDrive, process.env.OneDriveCommercial, process.env.OneDriveConsumer].filter(Boolean)) {
+    cands.push(path.join(od, 'Desktop'), path.join(od, '바탕 화면'))
+  }
+  cands.push(path.join(home, 'Desktop'), path.join(home, '바탕 화면'), path.join(home, '바탕화면'))
+  // OneDrive 바탕화면이 있고 그쪽이 실제로 쓰이는 경우가 많아 먼저 본다
+  return cands.find((d) => fs.existsSync(d)) || null
+}
+const outDir = path.resolve(opt.out || process.env.VISUAL_QA_OUT || (desktopDir() ? path.join(desktopDir(), 'qa') : path.join(os.homedir(), 'visual-qa')))
 // 자막 글꼴 — scene.json 의 font 또는 --font, 없으면 운영체제 기본 한글 글꼴
 const FONT = opt.font || scene.font || (process.platform === 'win32' ? 'Malgun Gothic' : process.platform === 'darwin' ? 'Apple SD Gothic Neo' : 'Noto Sans CJK KR')
 const ASS_FILTER = process.platform === 'win32' ? "ass=burn.ass:fontsdir='C\\:/Windows/Fonts'" : 'ass=burn.ass'

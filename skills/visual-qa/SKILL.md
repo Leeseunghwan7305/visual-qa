@@ -37,7 +37,7 @@ description: 화면(UI) 작업을 마친 뒤 Playwright로 화면 · 콘솔 오�
 | 예시 장면 | `<이 스킬 폴더>/scenes/example/` (공개 TodoMVC 데모 — 처음 써 볼 때) |
 | 녹화 원본 · 결과 (다시 만들 수 있음) | `%TEMP%` (또는 `/tmp`) `/visual-qa/<기능>/` |
 | 실행 파일 (MCP 가 읽음) | `<Claude 작업 디렉터리>/.playwright-mcp/visual-qa-<기능>.run.js` |
-| 결과 영상 | 기본 `~/Desktop/qa/` (`--out` 으로 바꿈) |
+| 결과 영상 | 기본 `<바탕화면>/qa/` — 없으면 만든다. 바탕화면은 OneDrive 로 옮겨진 곳도 찾고, 바탕화면이 없는 PC 는 `~/visual-qa/`. `--out` 또는 환경변수 `VISUAL_QA_OUT` 로 바꿈 |
 
 ## A. 검사
 
