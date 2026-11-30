@@ -1,0 +1,6 @@
+node_modules/
+.playwright-mcp/
+*.webm
+*.mp4
+*.storage.json
+.DS_Store

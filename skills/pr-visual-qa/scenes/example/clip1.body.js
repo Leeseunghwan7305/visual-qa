@@ -1,0 +1,15 @@
+await cap('빈 할 일 목록에서 시작합니다');
+await p.goto(BASE); await W(1000);
+await rule('S1', '할 일을 입력하고 Enter 를 누르면 목록에 추가된다');
+await addTodo('기획서 읽기');
+await addTodo('장면 정하기');
+await addTodo('영상 보내기');
+const items = p.getByTestId('todo-item');
+await look(items.first(), 900);
+const n = await items.count();
+await done('S1', n === 3, '할 일 ' + n + '개');
+await rule('S2', '아래 숫자가 남은 할 일 수와 같다');
+const count = p.getByTestId('todo-count');
+await look(count);
+const t = (await count.innerText()).trim();
+await done('S2', /^3\b/.test(t), t);

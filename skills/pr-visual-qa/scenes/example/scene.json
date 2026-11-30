@@ -1,0 +1,11 @@
+{
+  "title": "TodoMVC 예시",
+  "base": "https://demo.playwright.dev/todomvc",
+  "locale": "ko-KR",
+  "keep": ["react-todos"],
+  "clips": [
+    { "name": "clip1", "size": "1280x800", "who": "처음 쓰는 사람", "scenes": "S1 ~ S2" },
+    { "name": "clip2", "size": "1280x800", "who": "이어서 (앞 클립의 할 일 그대로)", "scenes": "S3 ~ S4" },
+    { "name": "clip3", "size": "390x844", "who": "휴대폰", "scenes": "S5", "fresh": true }
+  ]
+}

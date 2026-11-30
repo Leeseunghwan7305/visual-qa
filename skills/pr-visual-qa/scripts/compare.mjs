@@ -1,0 +1,191 @@
+// 같은 장면을 「바뀌기 전」과 「지금」 두 번 녹화한 것을 장면별로 맞춰 좌우로 붙인다 — 기획자가 "뭐가 달라졌는지" 한눈에 본다.
+//
+//   1) 전 버전 서버를 따로 띄운다 (예: git worktree 로 develop 을 꺼내 다른 포트로)
+//   2) node wrap.mjs <장면폴더> --tag before --base <전 주소>   → 실행 파일을 MCP 로 돌림
+//      node wrap.mjs <장면폴더> --tag after  [--base <지금 주소>] → 실행 파일을 MCP 로 돌림
+//   3) node compare.mjs <장면폴더> [--labels "develop,지금"] [--out 폴더] [--small on]
+//
+// - 장면은 「지금」 녹화의 순서를 따른다. 전 버전에 없는 장면은 왼쪽에 「이전엔 없던 장면」 판을 띄운다
+// - 장면마다 두 쪽 길이를 맞춘다 (짧은 쪽은 마지막 화면을 멈춰 둔다). 전 버전이 멈춰서 오래 기다린 장면은 잘라낸다
+// - 자막: 장면 이름 + 「전 ✅/❌ → 후 ✅/❌」. 끝 화면에 달라진 장면 목록
+// - 출력: --out (기본 바탕화면\qa) 에 <제목>_전후비교_<날짜>.mp4 하나
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { execFileSync } from 'node:child_process'
+
+const [dir, ...rest] = process.argv.slice(2)
+const opt = {}
+for (let i = 0; i < rest.length; i += 2) opt[rest[i].replace(/^--/, '')] = rest[i + 1]
+if (!dir) throw new Error('사용법: node compare.mjs <장면폴더> [--before 작업폴더] [--after 작업폴더] [--labels "전,후"] [--out 폴더] [--small on]')
+const sceneDir = path.resolve(dir)
+const scene = JSON.parse(fs.readFileSync(path.join(sceneDir, 'scene.json'), 'utf8'))
+const feature = path.basename(sceneDir)
+const root = path.join(os.tmpdir(), 'pr-visual-qa', feature)
+const B = path.resolve(opt.before || path.join(root, 'before'))
+const A = path.resolve(opt.after || path.join(root, 'after'))
+const work = path.join(root, 'compare')
+fs.rmSync(work, { recursive: true, force: true })
+fs.mkdirSync(work, { recursive: true })
+const outDir = path.resolve(opt.out || path.join(os.homedir(), 'Desktop', 'qa'))
+// 자막 글꼴 — scene.json 의 font 또는 --font, 없으면 운영체제 기본 한글 글꼴
+const FONT = opt.font || scene.font || (process.platform === 'win32' ? 'Malgun Gothic' : process.platform === 'darwin' ? 'Apple SD Gothic Neo' : 'Noto Sans CJK KR')
+const ASS_FILTER = process.platform === 'win32' ? "ass=burn.ass:fontsdir='C\\:/Windows/Fonts'" : 'ass=burn.ass'
+const small = opt.small === 'on'
+const title = scene.title || feature
+const [LB, LA] = (opt.labels || '바뀌기 전,지금').split(',').map((s) => s.trim())
+
+function findBin(name) {
+  try { execFileSync(name, ['-version'], { stdio: 'ignore' }); return name } catch {}
+  const r = path.join(os.homedir(), 'AppData/Local/Microsoft/WinGet/Packages')
+  if (fs.existsSync(r)) {
+    for (const pkg of fs.readdirSync(r).filter((d) => /ffmpeg/i.test(d))) {
+      const stack = [path.join(r, pkg)]
+      while (stack.length) {
+        const d = stack.pop()
+        for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+          const f = path.join(d, e.name)
+          if (e.isDirectory()) stack.push(f)
+          else if (e.name.toLowerCase() === name + '.exe') return f
+        }
+      }
+    }
+  }
+  throw new Error(`${name} 를 찾지 못했습니다 — winget install Gyan.FFmpeg`)
+}
+const FF = findBin('ffmpeg')
+const FP = findBin('ffprobe')
+const run = (args) => execFileSync(FF, ['-y', '-loglevel', 'error', ...args], { cwd: work, stdio: ['ignore', 'pipe', 'pipe'] })
+const dur = (f) => parseFloat(execFileSync(FP, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', f]).toString().trim())
+const strip = (s) => String(s).replace(/<[^>]+>/g, '')
+const assTime = (t) => {
+  const cs = Math.max(0, Math.round(t * 100)); const p = (n) => String(n).padStart(2, '0')
+  return `${Math.floor(cs / 360000)}:${p(Math.floor(cs / 6000) % 60)}:${p(Math.floor(cs / 100) % 60)}.${p(cs % 100)}`
+}
+const assEsc = (s) => strip(s).replace(/[{}]/g, '').replace(/\r?\n/g, ' ')
+
+// 녹화 결과 읽기 — 클립별 영상 · 장면 시각 · 판정
+function load(w) {
+  const out = {}
+  for (const c of scene.clips) {
+    const webm = path.join(w, c.name + '.webm')
+    const st = path.join(w, c.name + '.storage.json')
+    if (!fs.existsSync(webm) || !fs.existsSync(st)) continue
+    const ls = (JSON.parse(fs.readFileSync(st, 'utf8')).origins || []).flatMap((o) => o.localStorage || [])
+    const raw = ls.find((x) => x.name === '__e2e_result')?.value
+    const m = raw ? JSON.parse(raw) : { R: [], marks: [], error: '결과를 찾지 못함' }
+    const d = dur(webm)
+    const byId = Object.fromEntries((m.R || []).map((r) => [r.id, r]))
+    const marks = m.marks || []
+    const scenes = marks.map((x, i) => ({
+      id: x.id, text: strip(x.text), start: x.at, end: i + 1 < marks.length ? marks[i + 1].at : d,
+      pass: !!byId[x.id]?.pass, detail: strip(byId[x.id]?.detail || (m.error && !byId[x.id] ? '도중 멈춤' : '')),
+    }))
+    out[c.name] = { webm, d, scenes, error: m.error }
+  }
+  return out
+}
+const before = load(B)
+const after = load(A)
+if (!Object.keys(after).length) throw new Error('「지금」 녹화가 없습니다 — wrap.mjs --tag after 로 찍어 주세요: ' + A)
+if (!Object.keys(before).length) throw new Error('「바뀌기 전」 녹화가 없습니다 — wrap.mjs --tag before --base <전 주소> 로 찍어 주세요: ' + B)
+
+// 화면: 1920x1080 (작게: 1280x720) — 위 이름표, 가운데 두 화면, 아래 자막
+const FW = small ? 1280 : 1920
+const FH = small ? 720 : 1080
+const HEAD = Math.round(FH * 0.09)
+const FOOT = Math.round(FH * 0.14)
+const PW = FW / 2
+const PH = FH - HEAD - FOOT
+const GAP = Math.round(FW * 0.008)
+const BG = '0x0f172a'
+const CRF = small ? '28' : '20'
+const enc = ['-r', '25', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'medium', '-crf', CRF, '-an']
+const CARD = 3
+const panel = (inp, L, out) =>
+  `[${inp}:v]fps=25,scale=${PW - GAP * 2}:${PH}:force_original_aspect_ratio=decrease:flags=lanczos,pad=${PW}:${PH}:(ow-iw)/2:(oh-ih)/2:color=${BG},setsar=1,tpad=stop_mode=clone:stop_duration=${L.toFixed(2)},trim=duration=${L.toFixed(2)},setpts=PTS-STARTPTS[${out}]`
+
+const parts = []; const rows = []; const ass = []
+const cardFile = (f) => { run(['-f', 'lavfi', '-i', `color=c=${BG}:s=${FW}x${FH}:d=${CARD}`, ...enc, f]); return f }
+parts.push(cardFile('intro.mp4'))
+let t = CARD
+let n = 0
+for (const c of scene.clips) {
+  const a = after[c.name]
+  if (!a) continue
+  const b = before[c.name]
+  for (const s of a.scenes) {
+    const bs = b?.scenes.find((x) => x.id === s.id)
+    const la = s.end - s.start
+    // 전 버전이 요소를 못 찾아 오래 기다렸으면(❌) 그 부분은 잘라낸다
+    const lb = bs ? (bs.pass ? bs.end - bs.start : Math.min(bs.end - bs.start, la + 2)) : 0
+    const L = Math.max(la, lb, 2)
+    const f = `seg${++n}.mp4`
+    const args = ['-ss', s.start.toFixed(2), '-t', la.toFixed(2), '-i', a.webm]
+    if (bs) args.push('-ss', bs.start.toFixed(2), '-t', lb.toFixed(2), '-i', b.webm)
+    else args.push('-f', 'lavfi', '-t', L.toFixed(2), '-i', `color=c=0x1e293b:s=${PW}x${PH}:r=25`)
+    const fc = [panel(0, L, 'a'), panel(1, L, 'b'), `[b][a]hstack=inputs=2,pad=${FW}:${FH}:0:${HEAD}:color=${BG}[v]`].join(';')
+    run([...args, '-filter_complex', fc, '-map', '[v]', ...enc, f])
+    parts.push(f)
+    rows.push({ id: s.id, text: s.text, start: t, end: t + L, after: s, before: bs || null })
+    t += L
+  }
+}
+parts.push(cardFile('outro.mp4'))
+const total = t + CARD
+fs.writeFileSync(path.join(work, 'list.txt'), parts.map((p) => `file '${p}'\n`).join(''), 'utf8')
+run(['-f', 'concat', '-safe', '0', '-i', 'list.txt', '-c', 'copy', 'joined.mp4'])
+
+// 글자 (ASS) — 색은 &HBBGGRR&
+const C = { white: '&HFFFFFF&', dim: '&HCBD5E1&', yellow: '&H24BFFB&', green: '&H8BE0A6&', red: '&H6B6BF8&', blue: '&HF5A57C&' }
+const mark = (x) => (x === null ? `{\\c${C.dim}}없음` : x.pass ? `{\\c${C.green}}✅` : `{\\c${C.red}}❌`)
+const changed = rows.filter((r) => !r.before || r.before.pass !== r.after.pass)
+const fs1 = Math.round(FH * 0.034)
+const day = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10)
+const dlg = (st, en, style, text) => ass.push(`Dialogue: 0,${assTime(st)},${assTime(en)},${style},,0,0,0,,${text}`)
+dlg(0, CARD, 'Title', `${assEsc(title)}\\N{\\fs${Math.round(FH * 0.034)}\\c${C.dim}}바뀌기 전 ↔ 지금 · 장면 ${rows.length}개 · ${day}`)
+for (const r of rows) {
+  dlg(r.start, r.end, 'LabelL', `${assEsc(LB)}  ${mark(r.before)}`)
+  dlg(r.start, r.end, 'LabelR', `${assEsc(LA)}  ${mark(r.after)}`)
+  if (!r.before) dlg(r.start, r.end, 'Empty', '이전엔 없던 장면')
+  const diff = !r.before ? `{\\c${C.blue}}새 장면` : r.before.pass !== r.after.pass ? `{\\c${C.yellow}}달라짐` : `{\\c${C.dim}}같음`
+  const det = r.after.detail ? `{\\c${C.dim}} · ${assEsc(r.after.detail)}` : ''
+  dlg(r.start, r.end, 'Cap', `{\\c${C.yellow}}${r.id}{\\c${C.white}} · ${assEsc(r.text)}\\N{\\fs${Math.round(fs1 * 0.8)}}${diff}${det}`)
+}
+const lines = changed.length
+  ? changed.slice(0, 8).map((r) => `{\\c${C.yellow}}${r.id}{\\c${C.white}} ${mark(r.before)}{\\c${C.white}} → ${mark(r.after)}{\\c${C.white}}  ${assEsc(r.text).slice(0, 34)}`).join('\\N') + (changed.length > 8 ? `\\N… 외 ${changed.length - 8}개` : '')
+  : '판정이 달라진 장면 없음 — 화면 차이만 영상으로 확인'
+const nowFail = rows.filter((r) => !r.after.pass)
+dlg(t, total, 'Outro', `{\\fs${Math.round(FH * 0.05)}}달라진 장면 ${changed.length}개{\\fs${Math.round(FH * 0.03)}}\\N\\N${lines}` +
+  `\\N\\N{\\c${nowFail.length ? C.red : C.green}}지금 ${rows.length - nowFail.length} / ${rows.length} 통과`)
+
+const head = [
+  '[Script Info]', 'ScriptType: v4.00+', `PlayResX: ${FW}`, `PlayResY: ${FH}`, 'WrapStyle: 0', '',
+  '[V4+ Styles]',
+  'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
+  `Style: Title,${FONT},${Math.round(FH * 0.06)},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,1,0,0,0,100,100,0,0,1,0,0,5,80,80,0,1`,
+  `Style: Outro,${FONT},${Math.round(FH * 0.03)},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,1,0,0,0,100,100,0,0,1,0,0,5,120,120,0,1`,
+  // 이름표: 위 띠 왼쪽 반 · 오른쪽 반 가운데 (Alignment 8 = 위 가운데, 여백으로 반쪽에 놓는다)
+  `Style: LabelL,${FONT},${Math.round(HEAD * 0.42)},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,1,0,0,0,100,100,0,0,1,0,0,8,0,${PW},${Math.round(HEAD * 0.22)},1`,
+  `Style: LabelR,${FONT},${Math.round(HEAD * 0.42)},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,1,0,0,0,100,100,0,0,1,0,0,8,${PW},0,${Math.round(HEAD * 0.22)},1`,
+  `Style: Empty,${FONT},${Math.round(FH * 0.035)},&H00CBD5E1,&H00CBD5E1,&H00000000,&H00000000,1,0,0,0,100,100,0,0,1,0,0,4,${Math.round(PW * 0.25)},0,0,1`,
+  `Style: Cap,${FONT},${fs1},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,1,0,0,0,100,100,0,0,1,0,0,2,60,60,${Math.round(FOOT * 0.16)},1`,
+  '', '[Events]', 'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
+]
+fs.writeFileSync(path.join(work, 'burn.ass'), [...head, ...ass].join('\n') + '\n', 'utf8')
+let chap = `;FFMETADATA1\ntitle=${title} 전후 비교\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=${CARD * 1000}\ntitle=시작\n`
+for (const r of rows) chap += `[CHAPTER]\nTIMEBASE=1/1000\nSTART=${Math.round(r.start * 1000)}\nEND=${Math.round(r.end * 1000)}\ntitle=${r.id} ${r.text}\n`
+chap += `[CHAPTER]\nTIMEBASE=1/1000\nSTART=${Math.round(t * 1000)}\nEND=${Math.round(total * 1000)}\ntitle=달라진 장면 ${changed.length}개\n`
+fs.writeFileSync(path.join(work, 'chapters.txt'), chap, 'utf8')
+run(['-i', 'joined.mp4', '-i', 'chapters.txt', '-map', '0:v', '-map_metadata', '1', '-map_chapters', '1',
+  '-vf', ASS_FILTER, '-c:v', 'libx264', '-preset', 'medium', '-crf', CRF, '-pix_fmt', 'yuv420p', '-movflags', '+faststart', 'compare.mp4'])
+
+const name = `${title.replace(/[\\/:*?"<>|]/g, '').replace(/\s+/g, '_')}_전후비교_${day}${small ? '_small' : ''}`
+fs.mkdirSync(outDir, { recursive: true })
+const out = path.join(outDir, name + '.mp4')
+fs.copyFileSync(path.join(work, 'compare.mp4'), out)
+console.log(JSON.stringify({
+  mp4: out, mb: +(fs.statSync(out).size / 1e6).toFixed(1), seconds: Math.round(total), scenes: rows.length,
+  changed: changed.map((r) => `${r.id} ${r.before ? (r.before.pass ? '✅' : '❌') : '없음'} → ${r.after.pass ? '✅' : '❌'}`),
+  nowFailed: nowFail.map((r) => r.id), chapters: path.join(work, 'chapters.txt'),
+}, null, 1))

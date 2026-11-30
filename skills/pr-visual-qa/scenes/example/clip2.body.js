@@ -1,0 +1,15 @@
+await cap('앞 클립에서 만든 할 일을 이어받았습니다');
+await p.goto(BASE); await W(1000);
+await rule('S3', '체크하면 완료로 바뀌고 남은 수가 줄어든다');
+const first = p.getByTestId('todo-item').first();
+await click(first.getByRole('checkbox'));
+await look(first, 900);
+const cls = (await first.getAttribute('class')) || '';
+const t = (await p.getByTestId('todo-count').innerText()).trim();
+await done('S3', cls.includes('completed') && /^2\b/.test(t), '첫 할 일 완료 · ' + t);
+await rule('S4', '「Active」 를 누르면 남은 할 일만 보인다');
+await click(p.getByRole('link', { name: 'Active' }));
+const items = p.getByTestId('todo-item');
+await look(items.first(), 900);
+const n = await items.count();
+await done('S4', n === 2, '보이는 할 일 ' + n + '개');

@@ -1,0 +1,119 @@
+# pr-visual-qa
+
+화면 작업이 끝나면 Claude가 **브라우저를 직접 눌러 검사**하고, 같은 흐름을 **장면별 자막(✅/❌)이 붙은 MP4 영상**으로 만들어 주는 Claude Code 플러그인입니다.
+코드를 실행하지 않는 사람(기획자 · 디자이너 · QA)에게 "무엇을 확인했고 결과가 어떤지"를 영상 하나로 보여 줄 수 있습니다.
+
+```
+장면 (scene.json + clipN.body.js)  ← 한 번 써 두면
+  ├─ 검사:  Playwright 테스트로 돌림 → 장면별 ✅/❌ · 콘솔 에러 · 실패한 요청
+  ├─ 영상:  실제로 누르며 녹화 → 시작 화면 · 자막 · 강조 테두리 · 끝 요약이 들어간 MP4
+  └─ 비교:  바뀌기 전 ↔ 지금을 좌우로 붙인 영상
+```
+
+## 특징
+
+- **판정은 화면에서 읽은 값으로만** — 장면마다 `done(id, pass)` 로 실제 값을 확인해 ✅/❌
+- **장면 하나로 검사 · 영상 · 비교** — 흐름을 테스트용 · 영상용으로 두 번 쓰지 않음
+- **선명한 자막** — 녹화 화면에 띄우지 않고, 영상을 조립할 때 글꼴로 입힘 (1920 폭)
+- **클립 이어 찍기** — 역할 · 화면 크기별 클립을 순서대로 찍고, 브라우저 저장소 데이터를 다음 클립에 넘김
+- **실패하면 그 순간 사진** — ❌ 장면은 스크린샷이 같이 남음
+- **메신저용 작은 파일** — `--small on`
+
+## 필요한 것
+
+| 무엇 | 왜 | 설치 |
+|---|---|---|
+| Claude Code | 스킬 실행 | https://claude.com/claude-code |
+| Node.js 18+ | 스크립트 실행 | https://nodejs.org |
+| Playwright MCP | 녹화 (Claude가 브라우저를 누름) | Claude Code에서 `/plugin` → `playwright` 설치 |
+| ffmpeg | 영상 조립 | Windows `winget install Gyan.FFmpeg` · macOS `brew install ffmpeg` · Linux `apt install ffmpeg` |
+| `@playwright/test` (선택) | 검사 · CI | 프로젝트에 `npm i -D @playwright/test` |
+
+## 설치
+
+Claude Code에서:
+
+```
+/plugin marketplace add Leeseunghwan7305/pr-visual-qa
+/plugin install pr-visual-qa@pr-visual-qa
+```
+
+업데이트: `/plugin marketplace update pr-visual-qa`
+
+## 처음 써 보기 (5분) — 공개 예시로
+
+플러그인에 공개 TodoMVC 데모(`https://demo.playwright.dev/todomvc`)용 예시 장면이 들어 있습니다. 회사 앱 없이 바로 돌려 볼 수 있습니다.
+
+```
+/pr-visual-qa 예시 장면으로 영상 만들어줘
+```
+
+장면 5개(할 일 추가 · 남은 수 · 완료 체크 · Active 필터 · 휴대폰 폭)를 녹화해 `~/Desktop/qa/TodoMVC_예시_E2E_영상_<날짜>.mp4` 가 생깁니다.
+
+## 내 프로젝트에 쓰는 순서
+
+1. **앱을 띄운다** — 로컬 개발 서버 (예: `npm run dev`)
+2. **검사를 부탁한다**
+   ```
+   /pr-visual-qa 로그인 화면
+   ```
+   Claude가 바뀐 화면을 찾아 장면(S1, S2 …)을 제안하고, 확인한 뒤 장면 폴더를 만듭니다.
+   기본 위치는 `~/.pr-visual-qa/scenes/<프로젝트>/<기능>/` (저장소 밖, 개인 폴더)
+3. **결과를 받는다** — 장면별 ✅/❌, 콘솔 에러, 실패한 요청, 스크린샷
+4. **영상이 필요하면** "영상도 만들어줘" → `~/Desktop/qa/<제목>_E2E_영상_<날짜>.mp4`
+5. **화면이 바뀌면** "다시 찍어줘" — 저장된 장면으로 바로 다시 녹화
+6. **무엇이 바뀌었는지 보여 줄 때** "develop이랑 전후 비교 영상 만들어줘"
+
+로그인이 필요한 앱은 장면 폴더의 `helpers.js` 에 로그인 함수를 만들어 두면 모든 장면에서 씁니다 (예시 폴더 참고). 테스트 · 데모 계정을 쓰세요.
+
+## 장면 폴더 모양
+
+```
+<기능>/
+  scene.json      제목 · 앱 주소 · 클립 목록 · 다음 클립으로 넘길 저장소 키
+  helpers.js      (선택) 로그인 등 공통 함수
+  clip1.body.js   장면 S1 ~ S2
+  clip2.body.js   장면 S3 ~ S4
+```
+
+```json
+{
+  "title": "TodoMVC 예시",
+  "base": "https://demo.playwright.dev/todomvc",
+  "keep": ["react-todos"],
+  "clips": [
+    { "name": "clip1", "size": "1280x800", "who": "처음 쓰는 사람" },
+    { "name": "clip3", "size": "390x844", "who": "휴대폰", "fresh": true }
+  ]
+}
+```
+
+```js
+// clip1.body.js
+await p.goto(BASE); await W(1000);
+await rule('S1', '할 일을 입력하고 Enter 를 누르면 목록에 추가된다');
+await addTodo('기획서 읽기');                 // helpers.js
+const items = p.getByTestId('todo-item');
+await look(items.first());                    // 주황 테두리로 강조
+await done('S1', (await items.count()) === 1, '할 일 1개');
+```
+
+## 스크립트 (Claude가 부르지만 직접 써도 됩니다)
+
+| 스크립트 | 하는 일 |
+|---|---|
+| `scripts/test.mjs <장면폴더>` | 장면을 Playwright 테스트로 실행 · 장면별 결과 JSON. `--emit <파일>` 로 CI용 테스트 파일 생성 |
+| `scripts/wrap.mjs <장면폴더>` | 녹화용 실행 파일 생성 (Playwright MCP 의 `browser_run_code_unsafe` 로 실행) |
+| `scripts/build.mjs <장면폴더>` | 녹화본을 MP4 하나로 조립 (`--small on`, `--out`, `--font`) |
+| `scripts/compare.mjs <장면폴더>` | 전 · 후 녹화를 좌우로 붙인 비교 영상 |
+
+## 주의
+
+- 영상 · 스크린샷은 내 PC 파일입니다. 어디에 올릴지는 직접 정하세요 (회사 화면이 담길 수 있음)
+- 실제 고객 · 개인 정보가 나오는 화면은 찍지 마세요 — 테스트 · 데모 데이터로
+- 녹화는 사람이 보기 좋게 일부러 느립니다. 빠른 검사는 `test.mjs` 를 쓰세요
+- CI에서 돌리려면 `test.mjs --emit` 으로 만든 테스트 파일을 저장소에 넣습니다 (MCP 녹화는 CI에서 돌지 않음)
+
+## 라이선스
+
+MIT
