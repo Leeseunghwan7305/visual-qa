@@ -34,7 +34,7 @@ const FIX = {
     linux: { apt: 'sudo apt install -y fonts-noto-cjk', dnf: 'sudo dnf install -y google-noto-sans-cjk-fonts', pacman: 'sudo pacman -S noto-fonts-cjk' },
   },
   playwrightTest: 'npm i -D @playwright/test && npx playwright install chromium   (프로젝트 폴더에서 — 설치는 사용자에게 먼저 묻는다)',
-  mcp: 'Claude Code 에서 /plugin → playwright 설치   (또는 claude mcp add playwright -- npx @playwright/mcp@latest)',
+  mcp: '이 플러그인에 같이 들어 있음 — Claude Code 를 다시 시작하고 /mcp 에서 확인   (그래도 없으면 claude mcp add playwright -- npx -y @playwright/mcp@latest --isolated)',
 }
 const pick = (f) => (typeof f === 'string' ? f : f[OS] && typeof f[OS] === 'object' ? f[OS][linuxPm()] : f[OS])
 

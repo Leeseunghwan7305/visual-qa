@@ -25,12 +25,15 @@
 |---|---|---|
 | Claude Code | 스킬 실행 | https://claude.com/claude-code |
 | Node.js 18+ | 스크립트 실행 | https://nodejs.org |
-| Playwright MCP | 녹화 (Claude가 브라우저를 누름) | Claude Code에서 `/plugin` → `playwright` 설치 |
+| Playwright MCP | 녹화 (Claude가 브라우저를 누름) | **플러그인에 같이 들어 있음** — 설치 후 Claude Code 재시작 |
 | ffmpeg | 영상 조립 | Windows `winget install Gyan.FFmpeg` · macOS `brew install ffmpeg` · Linux `apt install ffmpeg` |
 | `@playwright/test` (선택) | 검사 · CI | 프로젝트에 `npm i -D @playwright/test` |
 
-**몰라도 됩니다** — 처음 부를 때 준비물을 확인하고, 없는 것은 **쓰는 PC의 운영체제에 맞는 명령**으로 알려 줍니다 (Mac이면 `brew …`, Windows면 `winget …`, Linux면 `apt …`).
-없는 것 때문에 못 하는 단계만 건너뛰고 나머지는 계속합니다 (예: ffmpeg가 없어도 검사 결과는 나옴). 직접 확인하려면:
+**몰라도 됩니다** — 처음 부를 때 준비물을 확인하고, 없는 것이 있으면 **쓰는 PC의 운영체제에 맞는 명령**(Mac이면 `brew …`, Windows면 `winget …`, Linux면 `apt …`)을 보여 주며 "설치할까요?" 하고 묻습니다.
+좋다고 하면 Claude가 설치하고 다시 확인합니다 (Linux의 `sudo` 명령처럼 비밀번호가 필요한 것만 직접 실행하도록 안내).
+설치하지 않으면 없는 것 때문에 못 하는 단계만 건너뛰고 나머지는 계속합니다 (예: ffmpeg가 없어도 검사 결과는 나옴).
+
+플러그인에 든 Playwright MCP는 다른 playwright 플러그인과 부딪히지 않게 따로 뜹니다(`--isolated`). 그래서 브라우저 로그인 상태가 남지 않으니, 로그인은 장면 폴더의 `helpers.js` 에 함수로 두세요. 직접 확인하려면:
 
 ```
 node <플러그인 폴더>/skills/visual-qa/scripts/doctor.mjs

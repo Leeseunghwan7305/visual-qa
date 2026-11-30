@@ -14,10 +14,11 @@ description: 화면(UI) 작업을 마친 뒤 Playwright로 화면 · 콘솔 오�
 
 ## 0. 준비물 확인 (이 대화에서 처음 부를 때 한 번)
 
-1. `node -v` — 없거나 18 미만이면 운영체제에 맞는 설치 명령을 알려 주고 멈춘다:
+1. `node -v` — 없거나 18 미만이면 운영체제에 맞는 설치 명령을 보여 주고 "설치할까요?" 묻는다 (아래 설치 규칙대로). 설치하지 않으면 멈춘다 — 스크립트를 하나도 못 돌린다:
    Windows `winget install OpenJS.NodeJS.LTS` · macOS `brew install node` (Homebrew 가 없으면 https://brew.sh) · Linux `sudo apt install -y nodejs npm`
 2. `node "<이 스킬 폴더>/scripts/doctor.mjs"` — Node · ffmpeg · `@playwright/test` · (Linux) 한글 글꼴을 확인하고, 없는 것마다 **이 PC 운영체제에 맞는** 설치 명령(`fix`)을 돌려준다
-3. Playwright MCP 는 스크립트로 확인할 수 없다 — 내 도구 목록에 `browser_run_code_unsafe` 가 있는지 본다
+3. Playwright MCP 는 이 플러그인에 같이 들어 있다 (`.mcp.json` — 플러그인을 설치하면 함께 깔린다). 스크립트로는 확인할 수 없으니 내 도구 목록에 `browser_run_code_unsafe` 가 있는지 본다.
+   `playwright` MCP 가 둘 있으면(별도 playwright 플러그인 등) **이 플러그인 것**(`plugin_visual-qa_playwright`)을 쓴다 — 따로 떠서(`--isolated`) 다른 세션 브라우저와 부딪히지 않는다
 
 결과를 짧게 알린다 (운영체제 이름 + 없는 것 + 그 운영체제용 명령 그대로):
 
@@ -25,11 +26,21 @@ description: 화면(UI) 작업을 마친 뒤 Playwright로 화면 · 콘솔 오�
 준비물 (macOS)
 ✅ Node v22 · ✅ Playwright MCP
 ❌ ffmpeg — brew install ffmpeg   (Homebrew 가 없으면 https://brew.sh)
-⚠ @playwright/test — 없으면 MCP 로 직접 눌러 확인 (설치할까요?)
+⚠ @playwright/test — 없으면 MCP 로 직접 눌러 확인
+없는 것을 지금 설치할까요?
 ```
 
-- **없는 것 때문에 못 하는 단계만 건너뛰고 나머지는 한다**: ffmpeg 가 없으면 검사 결과까지만 · MCP 가 없으면 `test.mjs` 검사만 · `@playwright/test` 가 없으면 MCP 로 직접 확인
-- 설치 명령은 알려 주기만 한다. 직접 설치(`brew` · `winget` · `apt` · `npm i`)는 사용자가 하라고 할 때만
+**설치 규칙**
+
+- 없는 게 있으면 **한 번에 묻는다** — "없는 것을 지금 설치할까요?" (무엇을 어떤 명령으로 깔지 위 목록 그대로). 사용자가 좋다고 하면:
+  - ffmpeg · Node: `fix` 명령을 내가 실행한다 (Windows `winget …` · macOS `brew …`). `sudo` 가 필요한 명령(Linux)은 비밀번호를 넣을 수 없으니 사용자에게 `! <명령>` 으로 직접 실행해 달라고 한다
+  - Homebrew 가 없는 macOS 는 Homebrew 설치부터 사용자가 하게 안내한다 (내가 설치 스크립트를 돌리지 않는다)
+  - `@playwright/test`: 저장소의 `package.json` 이 바뀌는 일이라 따로 한 번 더 확인하고, 프로젝트 폴더에서 `fix` 명령을 실행한다
+  - Playwright MCP 가 도구 목록에 없으면: 플러그인을 막 설치 · 업데이트해서 아직 안 뜬 것이다 — Claude Code 를 다시 시작하라고 알린다 (`/mcp` 에서 상태 확인). 그래도 없으면 `fix` 명령을 안내한다
+  - 설치가 끝나면 `doctor.mjs` 를 **다시 돌려** ✅ 로 바뀌었는지 확인하고 알린다. Windows 에서 winget 으로 깐 ffmpeg 는 PATH 에 바로 안 잡혀도 `doctor.mjs` · `build.mjs` 가 설치 위치에서 찾는다
+  - 설치가 실패하면 오류를 그대로 보여 주고, 그 단계만 건너뛴 채 계속한다
+- 사용자가 설치를 원하지 않으면 **없는 것 때문에 못 하는 단계만 건너뛰고 나머지는 한다**: ffmpeg 가 없으면 검사 결과까지만 · MCP 가 없으면 `test.mjs` 검사만 · `@playwright/test` 가 없으면 MCP 로 직접 확인
+- 묻지 않고 설치하지 않는다. 같은 대화에서 한 번 거절하면 다시 묻지 않는다
 - 다른 운영체제의 명령을 섞어 쓰지 않는다 (macOS 사용자에게 `winget` 을 알려 주지 않는다)
 
 ## 지킬 것
