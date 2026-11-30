@@ -12,6 +12,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
+import { writePage } from './page.mjs'
 import { zoomFilter, zoomPlan } from './zoom.mjs'
 
 const [dir, ...rest] = process.argv.slice(2)
@@ -178,9 +179,11 @@ fs.mkdirSync(outDir, { recursive: true })
 fs.copyFileSync(path.join(work, 'demo.mp4'), path.join(outDir, name + '.mp4'))
 const shots = clips.flatMap((c) => meta[c].shots || []).filter((f) => fs.existsSync(path.join(work, f)))
 for (const f of shots) fs.copyFileSync(path.join(work, f), path.join(outDir, `${name}_${f}`))
+// 보기 페이지 — 영상 + 장면 목록(누르면 이동) + 판정 · 확인한 값 · ❌ 사진
+const page = writePage({ dir: outDir, name, video: name + '.mp4', title, day, rows: scenes, total, shots: shots.map((f) => `${name}_${f}`) })
 
 console.log(JSON.stringify({
-  mp4: path.join(outDir, name + '.mp4'), mb: +(fs.statSync(path.join(outDir, name + '.mp4')).size / 1e6).toFixed(1),
+  mp4: path.join(outDir, name + '.mp4'), page, mb: +(fs.statSync(path.join(outDir, name + '.mp4')).size / 1e6).toFixed(1),
   seconds: Math.round(total), scenes: scenes.length, passed: passN, failed: failed.map((s) => s.id), zooms: zoomCount, speed: SPEED,
   short: scenes.filter((s) => s.end - s.start < 2).map((s) => s.id), failShots: shots.map((f) => `${name}_${f}`),
   errors: clips.filter((c) => meta[c].error).map((c) => `${c}: ${meta[c].error.slice(0, 120)}`),

@@ -13,6 +13,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
+import { writePage } from './page.mjs'
 
 const [dir, ...rest] = process.argv.slice(2)
 const opt = {}
@@ -198,8 +199,10 @@ const name = `${title.replace(/[\\/:*?"<>|]/g, '').replace(/\s+/g, '_')}_전후�
 fs.mkdirSync(outDir, { recursive: true })
 const out = path.join(outDir, name + '.mp4')
 fs.copyFileSync(path.join(work, 'compare.mp4'), out)
+const page = writePage({ dir: outDir, name, video: name + '.mp4', title, day, kind: 'compare', labels: [LB, LA], total,
+  rows: rows.map((r) => ({ id: r.id, text: r.text, start: r.start, pass: r.after.pass, detail: r.after.detail, before: r.before, isNew: !r.before })) })
 console.log(JSON.stringify({
-  mp4: out, mb: +(fs.statSync(out).size / 1e6).toFixed(1), seconds: Math.round(total), scenes: rows.length,
+  mp4: out, page, mb: +(fs.statSync(out).size / 1e6).toFixed(1), seconds: Math.round(total), scenes: rows.length,
   changed: changed.map((r) => `${r.id} ${r.before ? (r.before.pass ? '✅' : '❌') : '없음'} → ${r.after.pass ? '✅' : '❌'}`),
   nowFailed: nowFail.map((r) => r.id), chapters: path.join(work, 'chapters.txt'),
 }, null, 1))

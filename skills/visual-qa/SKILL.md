@@ -16,9 +16,10 @@ description: 화면(UI) 작업을 마친 뒤 Playwright로 화면 · 콘솔 오�
 
 1. `node -v` — 없거나 18 미만이면 운영체제에 맞는 설치 명령을 보여 주고 "설치할까요?" 묻는다 (아래 설치 규칙대로). 설치하지 않으면 멈춘다 — 스크립트를 하나도 못 돌린다:
    Windows `winget install OpenJS.NodeJS.LTS` · macOS `brew install node` (Homebrew 가 없으면 https://brew.sh) · Linux `sudo apt install -y nodejs npm`
-2. `node "<이 스킬 폴더>/scripts/doctor.mjs"` — Node · ffmpeg · `@playwright/test` · (Linux) 한글 글꼴을 확인하고, 없는 것마다 **이 PC 운영체제에 맞는** 설치 명령(`fix`)을 돌려준다
-3. Playwright MCP 는 이 플러그인에 같이 들어 있다 (`.mcp.json` — 플러그인을 설치하면 함께 깔린다). 스크립트로는 확인할 수 없으니 내 도구 목록에 `browser_run_code_unsafe` 가 있는지 본다.
-   `playwright` MCP 가 둘 있으면(별도 playwright 플러그인 등) **이 플러그인 것**(`plugin_visual-qa_playwright`)을 쓴다 — 따로 떠서(`--isolated`) 다른 세션 브라우저와 부딪히지 않는다
+2. `node "<이 스킬 폴더>/scripts/doctor.mjs"` — Node · ffmpeg · Playwright · Chromium · (Linux) 한글 글꼴을 확인하고, 없는 것마다 **이 PC 운영체제에 맞는** 설치 명령(`fix`)을 돌려준다
+   - Playwright 는 프로젝트 → **전용 설치**(`~/.visual-qa/runtime`) → `--pw-root` 순서로 찾는다. 프로젝트에 없어도 전용 설치 하나면 검사 · 녹화가 다 된다
+3. Playwright MCP 는 이 플러그인에 같이 들어 있다 (`.mcp.json`). **녹화에는 필요 없다** — 장면을 쓸 때 화면을 들여다보는 데 쓴다 (`browser_snapshot`). 도구 목록에 `browser_run_code_unsafe` 가 있는지 본다.
+   `playwright` MCP 가 둘 있으면(별도 playwright 플러그인 등) **이 플러그인 것**(`plugin_visual-qa_playwright`)을 쓴다
 
 결과를 짧게 알린다 (운영체제 이름 + 없는 것 + 그 운영체제용 명령 그대로):
 
@@ -26,7 +27,7 @@ description: 화면(UI) 작업을 마친 뒤 Playwright로 화면 · 콘솔 오�
 준비물 (macOS)
 ✅ Node v22 · ✅ Playwright MCP
 ❌ ffmpeg — brew install ffmpeg   (Homebrew 가 없으면 https://brew.sh)
-⚠ @playwright/test — 없으면 MCP 로 직접 눌러 확인
+❌ Playwright — 전용 설치 (~/.visual-qa/runtime, 프로젝트는 그대로)
 없는 것을 지금 설치할까요?
 ```
 
@@ -35,11 +36,12 @@ description: 화면(UI) 작업을 마친 뒤 Playwright로 화면 · 콘솔 오�
 - 없는 게 있으면 **한 번에 묻는다** — "없는 것을 지금 설치할까요?" (무엇을 어떤 명령으로 깔지 위 목록 그대로). 사용자가 좋다고 하면:
   - ffmpeg · Node: `fix` 명령을 내가 실행한다 (Windows `winget …` · macOS `brew …`). `sudo` 가 필요한 명령(Linux)은 비밀번호를 넣을 수 없으니 사용자에게 `! <명령>` 으로 직접 실행해 달라고 한다
   - Homebrew 가 없는 macOS 는 Homebrew 설치부터 사용자가 하게 안내한다 (내가 설치 스크립트를 돌리지 않는다)
-  - `@playwright/test`: 저장소의 `package.json` 이 바뀌는 일이라 따로 한 번 더 확인하고, 프로젝트 폴더에서 `fix` 명령을 실행한다
+  - Playwright: **전용 설치가 기본** — `node "<이 스킬 폴더>/scripts/runtime.mjs" install` (사용자 폴더 `~/.visual-qa/runtime` 에 `@playwright/test` + Chromium, 프로젝트 `package.json` 은 그대로). 이미 깔린 Chromium 이 있으면 내려받지 않는다.
+    프로젝트에 넣고 싶다고 하면(팀 CI 등) 저장소가 바뀌는 일이라 한 번 더 확인하고 `npm i -D @playwright/test`
   - Playwright MCP 가 도구 목록에 없으면: 플러그인을 막 설치 · 업데이트해서 아직 안 뜬 것이다 — Claude Code 를 다시 시작하라고 알린다 (`/mcp` 에서 상태 확인). 그래도 없으면 `fix` 명령을 안내한다
   - 설치가 끝나면 `doctor.mjs` 를 **다시 돌려** ✅ 로 바뀌었는지 확인하고 알린다. Windows 에서 winget 으로 깐 ffmpeg 는 PATH 에 바로 안 잡혀도 `doctor.mjs` · `build.mjs` 가 설치 위치에서 찾는다
   - 설치가 실패하면 오류를 그대로 보여 주고, 그 단계만 건너뛴 채 계속한다
-- 사용자가 설치를 원하지 않으면 **없는 것 때문에 못 하는 단계만 건너뛰고 나머지는 한다**: ffmpeg 가 없으면 검사 결과까지만 · MCP 가 없으면 `test.mjs` 검사만 · `@playwright/test` 가 없으면 MCP 로 직접 확인
+- 사용자가 설치를 원하지 않으면 **없는 것 때문에 못 하는 단계만 건너뛰고 나머지는 한다**: ffmpeg 가 없으면 검사 결과까지만 · Playwright 가 없으면 MCP 로 확인 · 녹화(`wrap.mjs`, 8번의 「MCP 로 찍기」)
 - 묻지 않고 설치하지 않는다. 같은 대화에서 한 번 거절하면 다시 묻지 않는다
 - 다른 운영체제의 명령을 섞어 쓰지 않는다 (macOS 사용자에게 `winget` 을 알려 주지 않는다)
 
@@ -82,7 +84,7 @@ node "<이 스킬 폴더>/scripts/test.mjs" <장면폴더> [--base 주소] [--on
 
 - 클립 = 테스트 하나, `done()` = 확인. 영상용 멈춤(`W`)은 150ms 로 줄고 강조 · 자막은 빠진다
 - 장면마다 콘솔 에러 · 실패한 요청(4xx · 5xx)을 모은다. 콘솔 에러가 있으면 실패 (`--console warn` 이면 경고만)
-- `@playwright/test` 는 지금 프로젝트에서 찾고, 없으면 `--pw-root`(또는 환경변수 `VISUAL_QA_PW_ROOT`) 아래 프로젝트들의 설치본을 빌린다. 둘 다 없으면 설치해도 되는지 묻는다
+- Playwright 는 프로젝트 → 전용 설치(`runtime.mjs`) → `--pw-root` 순서로 찾는다. 다 없으면 0번처럼 전용 설치를 묻는다
 - CI 에 넣으려면 `--emit <파일.spec.cjs>` 로 테스트 파일만 만든다 — **사용자가 시킬 때만** (저장소에 파일을 만드는 일이다)
 
 **장면이 없으면** 6 · 7번처럼 장면부터 쓰고 위 명령으로 검사한다. `@playwright/test` 를 쓸 수 없으면 Playwright MCP 로 직접 눌러 확인하고, 그렇게 했다고 결과에 밝힌다 (MCP 확인은 다시 돌릴 수 있는 테스트가 아니다).
@@ -110,7 +112,7 @@ node "<이 스킬 폴더>/scripts/test.mjs" <장면폴더> [--base 주소] [--on
 
 ## B. 영상
 
-Playwright MCP 의 `browser_run_code_unsafe` 로 실제로 누르면서 녹화한다.
+`record.mjs` 로 따로 띄운 브라우저에서 실제로 누르면서 녹화한다 (MCP 호출 시간 한도 · 다른 세션과 부딪힘이 없다). Playwright 를 쓸 수 없을 때만 MCP 로 찍는다.
 
 ### 6. 장면 정하기
 
@@ -168,24 +170,26 @@ await done('S1', (await items.count()) === 1, '할 일 1개');
 ```
 
 - 선택자는 MCP(`browser_snapshot`)로 화면을 보고 정한다. 추측으로 쓰지 않는다
+- **사람이 직접 눌러 초안을 만들 수도 있다** — "내가 눌러 볼게", 장면이 많을 때, 선택자 찾기가 어려울 때:
+  ```
+  node "<이 스킬 폴더>/scripts/scene-new.mjs" <장면폴더> --base <앱 주소> --codegen on [--title 제목] [--size 1280x800] [--who 역할]
+  ```
+  브라우저와 Playwright 녹화 창이 뜬다 — 사용자가 앱을 눌러 보고, 확인할 곳은 녹화 창의 확인(assert) 버튼으로 찍고 닫는다 (이 명령은 사용자가 화면 앞에 있을 때만).
+  확인 하나가 장면 하나(`done()`)가 된다. 장면 이름은 `TODO` 로 나오니 내가 한 줄씩 채우고, 박힌 날짜 · ID 를 화면에서 읽는 코드로 바꾼 뒤 `test.mjs` 로 돌려 본다.
+  이미 녹화한 codegen 파일은 `--from <파일>` 로 바꾸기만 한다. 폴더가 있으면 다음 클립(clipN)으로 더한다
 - 날짜 · ID · 데모 데이터 값을 박아 두지 않는다 — 날이 바뀌면 깨진다. 화면에서 읽어 쓴다
 - 범례 · 안내 문구처럼 같은 클래스를 쓰는 다른 요소를 잡지 않게, 역할(role)과 이름으로 좁힌다
 
 ### 8. 녹화 (한 번에)
 
 ```
-node "<이 스킬 폴더>/scripts/wrap.mjs" <장면폴더> [--only clip2,clip3] [--base 주소]
+node "<이 스킬 폴더>/scripts/record.mjs" <장면폴더> [--only clip2,clip3] [--base 주소] [--tag before|after] [--headed on]
 ```
 
-- **Claude 작업 디렉터리에서** 실행한다. 출력의 `run` 경로를 `browser_run_code_unsafe` 의 `filename` 으로 넘겨 **한 번** 실행한다 (MCP 는 작업 디렉터리 밖 파일을 못 읽는다)
-- 실행 **직전에** `browser_navigate` 로 `about:blank` 를 한 번 연다 — 녹화용 브라우저가 꺼져 있으면 깨운다
-  (`Target page, context or browser has been closed` 가 나오면 같은 순서로 한 번만 다시 한다)
-- **MCP 로 못 찍을 때는 `record.mjs` 로 직접 찍는다** — `Browser is already in use`(다른 세션이 MCP 브라우저를 쓰는 중), MCP 가 없음, 클립이 길어 MCP 시간 한도에 걸림:
-  ```
-  node "<이 스킬 폴더>/scripts/record.mjs" <장면폴더> [--only clip2] [--base 주소] [--tag before|after] [--pw-root 폴더]
-  ```
-  같은 녹화 코드를 따로 띄운 브라우저에서 돌리고, 결과도 같은 작업 폴더에 남아 9번 조립을 그대로 쓴다. Playwright 설치본이 필요하다 (없으면 설치를 먼저 묻는다).
-  다른 세션의 MCP 브라우저를 끄지 않는다 — 그 세션 작업이 끊긴다
+- 따로 띄운 브라우저에서 돈다 — MCP 호출 시간 한도에 걸리지 않고, 다른 세션의 MCP 브라우저와 부딪히지 않는다 (그 브라우저를 끄지 않는다)
+- Playwright 는 프로젝트 → 전용 설치 → `--pw-root` 순서로 찾는다. 없으면 0번처럼 전용 설치를 묻는다
+- **MCP 로 찍기 (Playwright 를 쓸 수 없을 때만)**: `node wrap.mjs <장면폴더> [같은 옵션]` → 출력의 `run` 경로를 `browser_run_code_unsafe` 의 `filename` 으로 **한 번** 실행 (Claude 작업 디렉터리에서 — MCP 는 그 밖 파일을 못 읽는다).
+  실행 직전에 `browser_navigate` 로 `about:blank`. `Target page, context or browser has been closed` 면 한 번만 다시, 그래도 나오면 바로 다시 실행한다
 - 클립을 순서대로 하나씩 찍고(동시에 돌리지 않는다), `keep` 데이터를 다음 클립에 넘긴다
 - 판정 · 자막 시각은 자동으로 저장된다 (녹화 코드는 파일을 못 쓰므로 브라우저 저장 상태 파일 `<clip>.storage.json` 으로 내보낸다)
 - 돌려받는 것은 클립별 요약 (`S1 ✅ S2 ✅ …`, `error`) 뿐이다. 없는 요소는 8초 뒤 실패로 넘어간다
@@ -201,6 +205,8 @@ node "<이 스킬 폴더>/scripts/build.mjs" <장면폴더> [--small on] [--out 
 - 시작 화면(제목 · 날짜 · 장면 수, 3초) → 클립들 → 끝 화면(N / N 통과, ❌ 목록, 3초)
 - 1920 폭으로 키우고 자막을 글꼴로 선명하게 입힌다 (녹화 화면에는 자막을 띄우지 않는다 — 녹화 화질이 낮아 뭉개진다)
 - 출력: `<out>/<제목>_E2E_영상_<날짜>.mp4` 하나 (장 · 끌 수 있는 자막 트랙 포함). ❌ 가 있으면 그 순간 사진(png)도
+- **보기 페이지**: 같은 폴더에 `<같은 이름>.html` — 영상 + 장면 목록(누르면 그 장면부터 재생, `#S3` 로 바로 열기) + 판정 · 확인한 값 · ❌ 사진. 바깥 파일을 부르지 않는다.
+  기획자에게는 mp4 하나 또는 「html + mp4」 두 파일을 보내면 된다 (html 은 영상과 같은 폴더에 있어야 재생된다)
 - `--small on`: 1280 폭 · 낮은 화질, 이름 끝 `_small` (메신저용, 용량 약 1/5)
 - **확대**: `look()` 한 곳마다 0.4초에 걸쳐 키웠다가(최대 2.2배) 판정 자막이 뜬 뒤 돌아온다. 이미 화면 대부분인 곳(1.2배 미만)은 그대로. 끄려면 `--zoom off` 또는 scene.json `"zoom": false`, 최대 배율은 `"zoomMax": 1.8` · `--zoom-max`. 출력 JSON 의 `zooms` 가 확대한 횟수
 - 전후 비교 영상(compare.mjs)은 두 화면을 같은 크기로 보여야 해서 확대하지 않는다
@@ -216,25 +222,28 @@ ffmpeg 로 시작 화면 · 중간 장면 · 끝 화면에서 한 장씩 뽑아(
 
 ```
 🎬 <mp4 경로>  (N분 N초, N MB, 장면 N개 중 N개 ✅)
+📄 <html 경로>  — 장면 목록 · 누르면 그 장면으로
 ❌ 실패 장면: … + 사진 경로 (있을 때만 — 맨 앞에)
 ```
+
+**링크로 공유** — 사용자가 "링크로 보내고 싶어", "웹에 올려줘" 처럼 **직접 요청할 때만**: 회사 화면이 담겨 있으니 어디에 올릴지(사내 드라이브 · 메신저 · 비공개 웹 페이지)를 먼저 묻는다. 묻지 않고 올리지 않는다
 
 ## C. 바뀌기 전 ↔ 지금 비교 영상
 
 "전후 비교", "뭐가 바뀌었는지 영상" 처럼 요청하면 같은 장면을 두 버전에서 찍어 장면별로 좌우로 붙인다.
 
 1. 전 버전 서버를 따로 띄운다 — `git worktree add <임시폴더> <기준 브랜치>` 후 그 폴더에서 다른 포트로. 작업 트리를 바꾸지 않는다. 끝나면 `git worktree remove`
-2. 두 번 찍는다 (각각 8번처럼 실행 파일을 MCP 로):
+2. 두 번 찍는다 (8번처럼, Playwright 가 없으면 `wrap.mjs` 로 같은 옵션):
    ```
-   node wrap.mjs <장면폴더> --tag before --base http://127.0.0.1:<전 포트>
-   node wrap.mjs <장면폴더> --tag after
+   node record.mjs <장면폴더> --tag before --base http://127.0.0.1:<전 포트>
+   node record.mjs <장면폴더> --tag after
    ```
 3. 붙인다:
    ```
    node "<이 스킬 폴더>/scripts/compare.mjs" <장면폴더> [--labels "develop,지금"] [--small on]
    ```
 - 왼쪽 = 전, 오른쪽 = 지금. 위 이름표에 쪽마다 ✅/❌, 아래 자막에 「같음 · 달라짐 · 새 장면」
-- 끝 화면: 판정이 달라진 장면 목록 + 지금 통과 수. 출력: `<out>/<제목>_전후비교_<날짜>.mp4`
+- 끝 화면: 판정이 달라진 장면 목록 + 지금 통과 수. 출력: `<out>/<제목>_전후비교_<날짜>.mp4` + 같은 이름 `.html` (장면별 「전 → 지금」)
 - 전 버전의 ❌ 는 보통 "그때는 없던 기능" 이다 — 버그로 보고하지 않는다. **지금** 쪽 ❌ 만 실패로 알린다
 
 ## D. PR 설명 (시킬 때만)

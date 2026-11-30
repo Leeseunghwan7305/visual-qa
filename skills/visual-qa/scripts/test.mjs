@@ -13,6 +13,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { createRequire } from 'node:module'
 import { spawnSync } from 'node:child_process'
+import { findPlaywright, findChrome, NOT_FOUND } from './runtime.mjs'
 
 const [dir, ...rest] = process.argv.slice(2)
 if (!dir) throw new Error('사용법: node test.mjs <장면폴더> [--base 주소] [--only clip2] [--emit 파일]')
@@ -29,43 +30,6 @@ const helpers = fs.existsSync(path.join(sceneDir, 'helpers.js')) ? fs.readFileSy
 const only = opt.only ? opt.only.split(',') : null
 const clips = scene.clips.filter((c) => !only || only.includes(c.name))
 if (!clips.length) throw new Error('돌릴 클립이 없습니다: ' + opt.only)
-
-// ── @playwright/test 찾기 ──
-function findPlaywright() {
-  try { return createRequire(path.join(process.cwd(), 'x.js')).resolve('@playwright/test') } catch {}
-  const roots = [opt['pw-root'], process.env.VISUAL_QA_PW_ROOT].filter(Boolean).map((r) => path.resolve(r))
-  for (const r of roots) {
-    if (!fs.existsSync(r)) continue
-    for (const proj of fs.readdirSync(r)) {
-      const pnpm = path.join(r, proj, 'node_modules', '.pnpm')
-      if (fs.existsSync(pnpm)) {
-        const d = fs.readdirSync(pnpm).filter((x) => x.startsWith('@playwright+test@')).sort().pop()
-        if (d) return path.join(pnpm, d, 'node_modules', '@playwright', 'test', 'index.js')
-      }
-      const flat = path.join(r, proj, 'node_modules', '@playwright', 'test', 'index.js')
-      if (fs.existsSync(flat)) return flat
-    }
-  }
-  return null
-}
-
-// 이 Playwright 가 원하는 브라우저가 없으면 설치된 Chromium 중 가장 새 것을 쓴다
-function findChrome(pw) {
-  try {
-    const want = createRequire(pw)(pw).chromium.executablePath()
-    if (want && fs.existsSync(want)) return null // 기본 브라우저 그대로
-  } catch {}
-  const root = process.env.PLAYWRIGHT_BROWSERS_PATH || path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), '.cache'), 'ms-playwright')
-  if (!fs.existsSync(root)) return null
-  const dirs = fs.readdirSync(root).filter((d) => /^chromium-\d+$/.test(d)).sort((a, b) => +b.split('-')[1] - +a.split('-')[1])
-  for (const d of dirs) {
-    for (const exe of ['chrome-win64/chrome.exe', 'chrome-win/chrome.exe', 'chrome-linux/chrome', 'chrome-mac/Chromium.app/Contents/MacOS/Chromium']) {
-      const f = path.join(root, d, exe)
-      if (fs.existsSync(f)) return f
-    }
-  }
-  return null
-}
 
 // ── 테스트 코드 만들기 ──
 function specSource({ requirePath, resultsFile }) {
@@ -147,11 +111,12 @@ if (opt.emit) {
 }
 
 // ── 돌리기 ──
-const pw = findPlaywright()
-if (!pw) {
-  console.error('@playwright/test 를 찾지 못했습니다 — 프로젝트에 설치해도 되는지 사용자에게 먼저 묻는다 (npm i -D @playwright/test)')
+const found = findPlaywright({ pwRoot: opt['pw-root'] })
+if (!found) {
+  console.error(NOT_FOUND)
   process.exit(1)
 }
+const pw = found.path
 const work = path.join(os.tmpdir(), 'visual-qa', feature, 'test')
 fs.rmSync(work, { recursive: true, force: true })
 fs.mkdirSync(work, { recursive: true })

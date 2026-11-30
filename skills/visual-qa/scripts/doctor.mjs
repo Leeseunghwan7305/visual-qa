@@ -10,6 +10,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { createRequire } from 'node:module'
 import { execFileSync } from 'node:child_process'
+import { findPlaywright, browserReady, RUNTIME } from './runtime.mjs'
 
 const opt = {}
 const rest = process.argv.slice(2)
@@ -33,7 +34,8 @@ const FIX = {
   font: {
     linux: { apt: 'sudo apt install -y fonts-noto-cjk', dnf: 'sudo dnf install -y google-noto-sans-cjk-fonts', pacman: 'sudo pacman -S noto-fonts-cjk' },
   },
-  playwrightTest: 'npm i -D @playwright/test && npx playwright install chromium   (프로젝트 폴더에서 — 설치는 사용자에게 먼저 묻는다)',
+  playwrightTest: `node <플러그인 폴더>/skills/visual-qa/scripts/runtime.mjs install   (전용 설치 → ${RUNTIME}, 프로젝트는 그대로 · 사용자에게 먼저 묻는다)   또는 프로젝트에 npm i -D @playwright/test`,
+  browser: 'node <@playwright/test 폴더>/cli.js install chromium   (runtime.mjs install 이 같이 해 준다)',
   mcp: '이 플러그인에 같이 들어 있음 — Claude Code 를 다시 시작하고 /mcp 에서 확인   (그래도 없으면 claude mcp add playwright -- npx -y @playwright/mcp@latest --isolated)',
 }
 const pick = (f) => (typeof f === 'string' ? f : f[OS] && typeof f[OS] === 'object' ? f[OS][linuxPm()] : f[OS])
@@ -64,20 +66,6 @@ function findFfmpeg() {
   return null
 }
 
-function findPlaywrightTest() {
-  try { return createRequire(path.join(process.cwd(), 'x.js')).resolve('@playwright/test') } catch {}
-  for (const r of [opt['pw-root'], process.env.VISUAL_QA_PW_ROOT].filter(Boolean)) {
-    if (!fs.existsSync(r)) continue
-    for (const proj of fs.readdirSync(r)) {
-      const flat = path.join(r, proj, 'node_modules', '@playwright', 'test', 'index.js')
-      if (fs.existsSync(flat)) return flat
-      const pnpm = path.join(r, proj, 'node_modules', '.pnpm')
-      if (fs.existsSync(pnpm) && fs.readdirSync(pnpm).some((x) => x.startsWith('@playwright+test@'))) return pnpm
-    }
-  }
-  return null
-}
-
 function hasKoreanFont() {
   if (OS !== 'linux') return true // Windows 맑은 고딕 · macOS Apple SD Gothic Neo 는 기본으로 있다
   try { return /Noto Sans CJK|NanumGothic|Noto Sans KR/i.test(execFileSync('fc-list', [':lang=ko'], { encoding: 'utf8' })) } catch { return false }
@@ -85,21 +73,25 @@ function hasKoreanFont() {
 
 const nodeMajor = Number(process.versions.node.split('.')[0])
 const ff = findFfmpeg()
-const pw = findPlaywrightTest()
+const pwF = findPlaywright({ pwRoot: opt['pw-root'] })
+const pw = pwF ? pwF.path : null
+const browser = pw ? browserReady(pw) : null
 const font = hasKoreanFont()
 
 const items = [
   { name: 'Node.js 18+', ok: nodeMajor >= 18, found: process.version, need: '스크립트 실행', fix: nodeMajor >= 18 ? undefined : pick(FIX.node) },
   { name: 'ffmpeg', ok: !!ff, found: ff || undefined, need: '영상 조립 (없으면 검사만 함)', fix: ff ? undefined : pick(FIX.ffmpeg) },
-  { name: '@playwright/test', ok: !!pw, found: pw || undefined, need: '빠른 검사 · CI (없으면 MCP 로 직접 눌러 확인)', fix: pw ? undefined : FIX.playwrightTest },
+  { name: 'Playwright', ok: !!pw, found: pw ? `${pwF.from === 'project' ? '프로젝트' : pwF.from === 'runtime' ? '전용 설치' : '빌려 씀'} · ${pw}` : undefined, need: '검사 · 녹화 (없으면 MCP 로만 녹화)', fix: pw ? undefined : FIX.playwrightTest },
+  ...(pw ? [{ name: 'Chromium', ok: !!browser, found: browser || undefined, need: '검사 · 녹화용 브라우저', fix: browser ? undefined : FIX.browser }] : []),
   ...(OS === 'linux' ? [{ name: '한글 글꼴', ok: font, need: '영상 자막 (없으면 네모로 깨짐)', fix: font ? undefined : pick(FIX.font) }] : []),
-  { name: 'Playwright MCP', ok: null, need: '녹화 — Claude 가 도구 목록에서 browser_run_code_unsafe 가 있는지 확인 (없으면 record.mjs 로 직접 녹화 — @playwright/test 필요)', fix: FIX.mcp },
+  { name: 'Playwright MCP', ok: null, need: '(선택) 화면을 직접 눌러 보며 장면 선택자 찾기 · Playwright 가 없을 때 녹화 — Claude 가 도구 목록(browser_run_code_unsafe)으로 확인', fix: FIX.mcp },
 ]
 
 console.log(JSON.stringify({
   os: OS,
   items,
-  canTest: !!pw,
+  canTest: !!pw && !!browser,
+  canRecord: !!pw && !!browser,
   canBuild: !!ff && (OS !== 'linux' || font),
   nodeFix: pick(FIX.node),
 }, null, 1))

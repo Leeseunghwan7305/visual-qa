@@ -20,6 +20,9 @@
 - **확인하는 곳을 확대** — `look()` 한 곳으로 영상이 부드럽게 확대됐다가 돌아옴 (화면 녹화 앱의 자동 확대처럼, 녹화 중 화면은 그대로)
 - **실패하면 그 순간 사진** — ❌ 장면은 스크린샷이 같이 남음
 - **메신저용 작은 파일** — `--small on`
+- **보기 페이지** — 영상 옆에 HTML 한 장: 장면 목록을 누르면 그 장면부터 재생 · 판정 · 확인한 값 · ❌ 사진
+- **눌러서 장면 만들기** — 앱을 직접 눌러 보면(Playwright codegen) 그 동작이 장면 초안이 됨. 녹화 창에서 찍은 「확인」 하나가 장면 하나
+- **MCP 없이 녹화** — 따로 띄운 브라우저에서 찍어 MCP 호출 시간 한도 · 다른 세션 브라우저와 부딪히지 않음
 
 ## 필요한 것
 
@@ -27,9 +30,9 @@
 |---|---|---|
 | Claude Code | 스킬 실행 | https://claude.com/claude-code |
 | Node.js 18+ | 스크립트 실행 | https://nodejs.org |
-| Playwright MCP | 녹화 (Claude가 브라우저를 누름) | **플러그인에 같이 들어 있음** — 설치 후 Claude Code 재시작 |
+| Playwright + Chromium | 검사 · 녹화 | **프로젝트에 없어도 됨** — 처음 부를 때 사용자 폴더(`~/.visual-qa/runtime`)에 한 번 설치할지 물어봄. 프로젝트 `package.json` 은 그대로 |
 | ffmpeg | 영상 조립 | Windows `winget install Gyan.FFmpeg` · macOS `brew install ffmpeg` · Linux `apt install ffmpeg` |
-| `@playwright/test` (선택) | 검사 · CI | 프로젝트에 `npm i -D @playwright/test` |
+| Playwright MCP (선택) | Claude가 화면을 들여다보며 장면 쓰기 · Playwright 가 없을 때 녹화 | **플러그인에 같이 들어 있음** — 설치 후 Claude Code 재시작 |
 
 **몰라도 됩니다** — 처음 부를 때 준비물을 확인하고, 없는 것이 있으면 **쓰는 PC의 운영체제에 맞는 명령**(Mac이면 `brew …`, Windows면 `winget …`, Linux면 `apt …`)을 보여 주며 "설치할까요?" 하고 묻습니다.
 좋다고 하면 Claude가 설치하고 다시 확인합니다 (Linux의 `sudo` 명령처럼 비밀번호가 필요한 것만 직접 실행하도록 안내).
@@ -72,9 +75,11 @@ Claude Code에서:
    Claude가 바뀐 화면을 찾아 장면(S1, S2 …)을 제안하고, 확인한 뒤 장면 폴더를 만듭니다.
    기본 위치는 `~/.visual-qa/scenes/<프로젝트>/<기능>/` (저장소 밖, 개인 폴더)
 3. **검사 + 영상이 한 번에** — 검사가 끝나면 묻지 않고 바로 영상까지 만듭니다 (`<바탕화면>/qa/<제목>_E2E_영상_<날짜>.mp4`)
-4. **결과를 받는다** — 장면별 ✅/❌, 콘솔 에러, 실패한 요청, 스크린샷, 🎬 영상 경로. 검사만 원하면 "검사만"이라고 말하면 됩니다
+4. **결과를 받는다** — 장면별 ✅/❌, 콘솔 에러, 실패한 요청, 스크린샷, 🎬 영상 + 📄 보기 페이지 경로. 검사만 원하면 "검사만"이라고 말하면 됩니다
 5. **화면이 바뀌면** "다시 찍어줘" — 저장된 장면으로 바로 다시 녹화
 6. **무엇이 바뀌었는지 보여 줄 때** "develop이랑 전후 비교 영상 만들어줘"
+
+장면을 Claude 대신 **직접 눌러서** 만들고 싶으면 "내가 눌러서 장면 만들게" — 브라우저와 녹화 창이 뜨고, 확인할 곳은 녹화 창의 확인(assert) 버튼으로 찍으면 됩니다.
 
 로그인이 필요한 앱은 장면 폴더의 `helpers.js` 에 로그인 함수를 만들어 두면 모든 장면에서 씁니다 (예시 폴더 참고). 테스트 · 데모 계정을 쓰세요.
 
@@ -121,11 +126,13 @@ await done('S1', (await items.count()) === 1, '할 일 1개');
 | 스크립트 | 하는 일 |
 |---|---|
 | `scripts/test.mjs <장면폴더>` | 장면을 Playwright 테스트로 실행 · 장면별 결과 JSON. `--emit <파일>` 로 CI용 테스트 파일 생성 |
-| `scripts/wrap.mjs <장면폴더>` | 녹화용 실행 파일 생성 (Playwright MCP 의 `browser_run_code_unsafe` 로 실행) |
-| `scripts/record.mjs <장면폴더>` | MCP 없이 Playwright 로 직접 녹화 (MCP 브라우저를 다른 세션이 쓰는 중일 때 등) |
+| `scripts/record.mjs <장면폴더>` | 녹화 (따로 띄운 브라우저 — 기본). `--tag before|after --base <주소>` 로 전후 비교용 |
+| `scripts/scene-new.mjs <장면폴더> --base <주소> --codegen on` | 직접 눌러 장면 초안 만들기 (`--from <codegen.js>` 로 바꾸기만) |
+| `scripts/runtime.mjs [install]` | 쓸 Playwright 찾기 · 사용자 폴더에 전용 설치 |
 | `scripts/doctor.mjs` | 준비물 확인 · 운영체제별 설치 명령 |
-| `scripts/build.mjs <장면폴더>` | 녹화본을 MP4 하나로 조립 (`--small on`, `--out`, `--font`) |
-| `scripts/compare.mjs <장면폴더>` | 전 · 후 녹화를 좌우로 붙인 비교 영상 |
+| `scripts/wrap.mjs <장면폴더>` | MCP 로 녹화할 때 실행 파일 생성 (`browser_run_code_unsafe` 로 실행 — Playwright 를 못 쓸 때만) |
+| `scripts/build.mjs <장면폴더>` | 녹화본을 MP4 하나 + 보기 페이지(html)로 조립 (`--small on`, `--out`, `--font`) |
+| `scripts/compare.mjs <장면폴더>` | 전 · 후 녹화를 좌우로 붙인 비교 영상 + 보기 페이지 |
 
 ## 주의
 
