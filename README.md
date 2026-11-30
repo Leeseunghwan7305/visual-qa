@@ -117,6 +117,8 @@ await done('S1', (await items.count()) === 1, '할 일 1개');
 |---|---|
 | `scripts/test.mjs <장면폴더>` | 장면을 Playwright 테스트로 실행 · 장면별 결과 JSON. `--emit <파일>` 로 CI용 테스트 파일 생성 |
 | `scripts/wrap.mjs <장면폴더>` | 녹화용 실행 파일 생성 (Playwright MCP 의 `browser_run_code_unsafe` 로 실행) |
+| `scripts/record.mjs <장면폴더>` | MCP 없이 Playwright 로 직접 녹화 (MCP 브라우저를 다른 세션이 쓰는 중일 때 등) |
+| `scripts/doctor.mjs` | 준비물 확인 · 운영체제별 설치 명령 |
 | `scripts/build.mjs <장면폴더>` | 녹화본을 MP4 하나로 조립 (`--small on`, `--out`, `--font`) |
 | `scripts/compare.mjs <장면폴더>` | 전 · 후 녹화를 좌우로 붙인 비교 영상 |
 

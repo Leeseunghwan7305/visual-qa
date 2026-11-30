@@ -93,7 +93,7 @@ const items = [
   { name: 'ffmpeg', ok: !!ff, found: ff || undefined, need: '영상 조립 (없으면 검사만 함)', fix: ff ? undefined : pick(FIX.ffmpeg) },
   { name: '@playwright/test', ok: !!pw, found: pw || undefined, need: '빠른 검사 · CI (없으면 MCP 로 직접 눌러 확인)', fix: pw ? undefined : FIX.playwrightTest },
   ...(OS === 'linux' ? [{ name: '한글 글꼴', ok: font, need: '영상 자막 (없으면 네모로 깨짐)', fix: font ? undefined : pick(FIX.font) }] : []),
-  { name: 'Playwright MCP', ok: null, need: '녹화 — Claude 가 도구 목록에서 browser_run_code_unsafe 가 있는지 확인', fix: FIX.mcp },
+  { name: 'Playwright MCP', ok: null, need: '녹화 — Claude 가 도구 목록에서 browser_run_code_unsafe 가 있는지 확인 (없으면 record.mjs 로 직접 녹화 — @playwright/test 필요)', fix: FIX.mcp },
 ]
 
 console.log(JSON.stringify({

@@ -169,6 +169,12 @@ node "<이 스킬 폴더>/scripts/wrap.mjs" <장면폴더> [--only clip2,clip3] 
 - **Claude 작업 디렉터리에서** 실행한다. 출력의 `run` 경로를 `browser_run_code_unsafe` 의 `filename` 으로 넘겨 **한 번** 실행한다 (MCP 는 작업 디렉터리 밖 파일을 못 읽는다)
 - 실행 **직전에** `browser_navigate` 로 `about:blank` 를 한 번 연다 — 녹화용 브라우저가 꺼져 있으면 깨운다
   (`Target page, context or browser has been closed` 가 나오면 같은 순서로 한 번만 다시 한다)
+- **MCP 로 못 찍을 때는 `record.mjs` 로 직접 찍는다** — `Browser is already in use`(다른 세션이 MCP 브라우저를 쓰는 중), MCP 가 없음, 클립이 길어 MCP 시간 한도에 걸림:
+  ```
+  node "<이 스킬 폴더>/scripts/record.mjs" <장면폴더> [--only clip2] [--base 주소] [--tag before|after] [--pw-root 폴더]
+  ```
+  같은 녹화 코드를 따로 띄운 브라우저에서 돌리고, 결과도 같은 작업 폴더에 남아 9번 조립을 그대로 쓴다. Playwright 설치본이 필요하다 (없으면 설치를 먼저 묻는다).
+  다른 세션의 MCP 브라우저를 끄지 않는다 — 그 세션 작업이 끊긴다
 - 클립을 순서대로 하나씩 찍고(동시에 돌리지 않는다), `keep` 데이터를 다음 클립에 넘긴다
 - 판정 · 자막 시각은 자동으로 저장된다 (녹화 코드는 파일을 못 쓰므로 브라우저 저장 상태 파일 `<clip>.storage.json` 으로 내보낸다)
 - 돌려받는 것은 클립별 요약 (`S1 ✅ S2 ✅ …`, `error`) 뿐이다. 없는 요소는 8초 뒤 실패로 넘어간다
