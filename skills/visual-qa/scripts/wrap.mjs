@@ -8,10 +8,12 @@
 //   (build.mjs 가 거기서 결과를 꺼낸다)
 // - MCP 는 작업 디렉터리 밖 파일을 못 읽으므로 실행 파일은 --run-dir (기본: 지금 폴더/.playwright-mcp) 에 쓴다
 // - --base 로 scene.json 의 주소 대신 다른 서버(예: 바뀌기 전 버전)를 찍는다. --tag 를 주면 작업폴더가 <기능>/<tag> 로 나뉜다 (compare.mjs 가 쓴다)
+// - scene.json 의 mask 가 있으면 녹화 화면 · 실패 사진 · 자막에서 그 글자 · 요소를 가린다 (mask.mjs)
 // - 자막은 화면에 띄우지 않고 시각만 남긴다 (build.mjs 가 조립 때 선명하게 입힌다). --domcap on 이면 화면에도 띄운다
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { maskConfig, maskInit, hideText } from './mask.mjs'
 
 const [dir, ...rest] = process.argv.slice(2)
 if (!dir) throw new Error('사용법: node wrap.mjs <장면폴더> [--only clip2] [--work 작업폴더] [--run-dir 폴더]')
@@ -29,6 +31,7 @@ if (!base) throw new Error('앱 주소가 없습니다 — scene.json 의 base �
 // 장면 폴더의 helpers.js (선택) — 로그인처럼 프로젝트마다 다른 도우미를 장면마다 앞에 넣는다
 const helpers = fs.existsSync(path.join(sceneDir, 'helpers.js')) ? fs.readFileSync(path.join(sceneDir, 'helpers.js'), 'utf8') : ''
 const keep = scene.keep || []
+const mask = maskConfig(scene.mask)
 const only = opt.only ? opt.only.split(',') : null
 const all = scene.clips.map((c) => c.name)
 const picked = only ? all.filter((n) => only.includes(n)) : all
@@ -59,6 +62,8 @@ const code = `async (page) => {
   const ORIGIN = ${JSON.stringify(new URL(base).origin)};
   const KEEP = ${JSON.stringify(keep)};
   const DOMCAP = ${opt.domcap === 'on'};
+  const MASK = ${JSON.stringify(mask)};
+  const hide = (s) => (${hideText.toString()})(s, MASK.patterns);
   const CLIPS = [
 ${clips.join(',\n')}
   ];
@@ -75,14 +80,15 @@ ${clips.join(',\n')}
       setInterval(show, 150);
       document.addEventListener('mousedown', (e) => { const r = document.createElement('div'); r.style.cssText = 'position:fixed;left:' + (e.clientX - 18) + 'px;top:' + (e.clientY - 18) + 'px;width:36px;height:36px;border-radius:50%;border:3px solid #f59e0b;background:rgba(245,158,11,.25);z-index:2147483646;pointer-events:none;transition:transform .5s,opacity .5s'; document.body.appendChild(r); requestAnimationFrame(() => { r.style.transform = 'scale(1.8)'; r.style.opacity = '0'; }); setTimeout(() => r.remove(), 600); }, true);
     }, state);
+    if (MASK.selectors.length || MASK.patterns.length) await ctx.addInitScript(${maskInit.toString()}, MASK);
     ctx.setDefaultTimeout(8000); // 없는 요소를 오래 기다리지 않는다 — MCP 호출 시간 한도를 넘으면 브라우저가 닫힌다
     const p = await ctx.newPage();
     const t0 = Date.now(); const marks = []; const R = []; const caps = []; const shots = []; const zooms = [];
     const W = (ms = 700) => p.waitForTimeout(ms);
-    const cap = async (html) => { if (p.url() === 'about:blank') await p.goto(BASE); caps.push({ at: (Date.now() - t0) / 1000, text: html }); if (DOMCAP) await p.evaluate((h) => sessionStorage.setItem('__cap', h), html).catch(() => {}); await W(250); };
+    const cap = async (html) => { if (p.url() === 'about:blank') await p.goto(BASE); html = hide(html); caps.push({ at: (Date.now() - t0) / 1000, text: html }); if (DOMCAP) await p.evaluate((h) => sessionStorage.setItem('__cap', h), html).catch(() => {}); await W(250); };
     const rule = async (id, text) => { marks.push({ id, text, at: (Date.now() - t0) / 1000 }); await cap('<b style="color:#fbbf24">' + id + '</b> · ' + text); await W(900); };
     const done = async (id, pass, detail = '') => {
-      R.push({ id, pass: !!pass, detail: String(detail) });
+      detail = hide(detail); R.push({ id, pass: !!pass, detail: String(detail) });
       if (!pass) { const f = clip.name + '-' + id + '-fail.png'; await p.screenshot({ path: OUT + f }).catch(() => {}); shots.push(f); }
       await cap((pass ? '✅' : '❌') + ' <b>' + id + '</b> ' + (pass ? '통과' : '실패') + (detail ? ' · ' + detail : '')); await W(1400);
     };
@@ -119,4 +125,4 @@ const runDir = path.resolve(opt['run-dir'] || path.join(process.cwd(), '.playwri
 fs.mkdirSync(runDir, { recursive: true })
 const file = path.join(runDir, `visual-qa-${feature}${tag ? '-' + tag : ''}.run.js`)
 fs.writeFileSync(file, code, 'utf8')
-console.log(JSON.stringify({ run: file, work, clips: picked }, null, 1))
+console.log(JSON.stringify({ run: file, work, clips: picked, mask: mask.selectors.length + mask.patterns.length ? mask : undefined }, null, 1))

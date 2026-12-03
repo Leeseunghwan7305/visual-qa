@@ -74,18 +74,35 @@ for (const clip of CLIPS) {
 
     const W = (ms = 700) => p.waitForTimeout(Math.min(ms, 150));
     const cap = async () => {};
-    const rule = async (id, text) => { cur = { id, text, pass: null, detail: '', console: [], requests: [] }; scenes.push(cur); };
+    const rule = async (id, text) => { cur = { id, text, pass: null, detail: '', console: [], requests: [], missing: [] }; scenes.push(cur); };
+    // 못 찾은 요소 · 실패 순간의 화면 구조 — repair.mjs 가 바뀐 문구 · 이름을 찾는 데 쓴다
+    const miss = (s, d) => { if (!s.missing) s.missing = []; if (d && !s.missing.includes(d)) s.missing.push(d); };
+    const seen = async (loc) => {
+      await loc.first().waitFor({ state: 'attached', timeout: 2500 }).catch(() => {});
+      if ((await loc.count().catch(() => -1)) === 0) { miss(at(), String(loc)); return false; }
+      return true;
+    };
+    const snap = async (s) => { if (s && !s.snap) s.snap = String(await p.locator('body').ariaSnapshot({ timeout: 3000 }).catch(() => '')).slice(0, 30000); };
     const done = async (id, pass, detail = '') => {
       const s = scenes.find((x) => x.id === id) || at();
       s.pass = !!pass; s.detail = String(detail);
+      if (!pass) await snap(s);
       expect.soft(!!pass, \`\${id} \${s.text || ''} — \${detail}\`).toBe(true);
     };
-    const click = async (loc) => { await loc.scrollIntoViewIfNeeded(); await loc.click(); await W(); };
-    const look = async (loc) => { await loc.scrollIntoViewIfNeeded().catch(() => {}); };
+    // 없는 걸 누르려 하면 10초 기다리지 않고 바로 멈춘다 (repair.mjs 가 고칠 거리로 남는다)
+    const click = async (loc) => { if (!(await seen(loc))) throw new Error('누를 곳을 못 찾음: ' + String(loc)); await loc.scrollIntoViewIfNeeded(); await loc.click(); await W(); };
+    const look = async (loc) => { await seen(loc); await loc.scrollIntoViewIfNeeded().catch(() => {}); };
 
     let error = null;
     try { await clip.body({ p, BASE, W, cap, rule, done, click, look }); }
-    catch (e) { error = String((e && e.message) || e).split('\\n')[0].slice(0, 300); if (cur) { cur.pass = false; cur.detail = '멈춤: ' + error; } }
+    catch (e) {
+      const full = String((e && e.message) || e);
+      error = full.split('\\n')[0].slice(0, 300);
+      const s = at(); if (!cur) scenes.push(s);
+      s.pass = false; s.detail = '멈춤: ' + error;
+      const w = full.match(/waiting for (.+)/); if (w) miss(s, w[1].trim());
+      await snap(s);
+    }
     finally {
       try { fs.writeFileSync(STATE, JSON.stringify(Object.fromEntries((await ctx.storageState()).origins.flatMap((o) => o.localStorage).filter((x) => KEEP.includes(x.name)).map((x) => [x.name, x.value])))); } catch {}
       await ctx.close();

@@ -23,6 +23,8 @@
 - **보기 페이지** — 영상 옆에 HTML 한 장: 장면 목록을 누르면 그 장면부터 재생 · 판정 · 확인한 값 · ❌ 사진
 - **눌러서 장면 만들기** — 앱을 직접 눌러 보면(Playwright codegen) 그 동작이 장면 초안이 됨. 녹화 창에서 찍은 「확인」 하나가 장면 하나
 - **MCP 없이 녹화** — 따로 띄운 브라우저에서 찍어 MCP 호출 시간 한도 · 다른 세션 브라우저와 부딪히지 않음
+- **문구가 바뀌어도 장면 고침** — 버튼 이름 · 안내 문구가 바뀌어 장면이 깨지면, 실패 순간 화면에서 닮은 것을 찾아 고침을 제안 (`기간 줄여서 빨리 끝내기` → `기간 줄이기`)
+- **회사 화면 가리기** — `scene.json` 의 `mask` 로 이메일 · 전화번호 · 이름 · 지정한 요소를 영상 · 사진 · 자막에서 가림
 
 ## 필요한 것
 
@@ -104,6 +106,7 @@ Claude Code에서:
   "title": "TodoMVC 예시",
   "base": "https://demo.playwright.dev/todomvc",
   "keep": ["react-todos"],
+  "mask": ["개인정보", ".user-name", { "word": "우리회사" }],
   "clips": [
     { "name": "clip1", "size": "1280x800", "who": "처음 쓰는 사람" },
     { "name": "clip3", "size": "390x844", "who": "휴대폰", "fresh": true }
@@ -126,6 +129,7 @@ await done('S1', (await items.count()) === 1, '할 일 1개');
 | 스크립트 | 하는 일 |
 |---|---|
 | `scripts/test.mjs <장면폴더>` | 장면을 Playwright 테스트로 실행 · 장면별 결과 JSON. `--emit <파일>` 로 CI용 테스트 파일 생성 |
+| `scripts/repair.mjs <장면폴더>` | 요소를 못 찾아 깨진 장면의 고침 제안 (`--apply on` 으로 적용, `--run on` 이면 검사부터) |
 | `scripts/record.mjs <장면폴더>` | 녹화 (따로 띄운 브라우저 — 기본). `--tag before|after --base <주소>` 로 전후 비교용 |
 | `scripts/scene-new.mjs <장면폴더> --base <주소> --codegen on` | 직접 눌러 장면 초안 만들기 (`--from <codegen.js>` 로 바꾸기만) |
 | `scripts/runtime.mjs [install]` | 쓸 Playwright 찾기 · 사용자 폴더에 전용 설치 |
@@ -137,7 +141,7 @@ await done('S1', (await items.count()) === 1, '할 일 1개');
 ## 주의
 
 - 영상 · 스크린샷은 내 PC 파일입니다. 어디에 올릴지는 직접 정하세요 (회사 화면이 담길 수 있음)
-- 실제 고객 · 개인 정보가 나오는 화면은 찍지 마세요 — 테스트 · 데모 데이터로
+- 실제 고객 · 개인 정보가 나오는 화면은 찍지 마세요 — 테스트 · 데모 데이터로. 어쩔 수 없으면 `mask` 로 가리고, 결과 영상을 한 번 직접 보고 보내세요
 - 녹화는 사람이 보기 좋게 일부러 느립니다. 빠른 검사는 `test.mjs` 를 쓰세요
 - CI에서 돌리려면 `test.mjs --emit` 으로 만든 테스트 파일을 저장소에 넣습니다 (MCP 녹화는 CI에서 돌지 않음)
 
