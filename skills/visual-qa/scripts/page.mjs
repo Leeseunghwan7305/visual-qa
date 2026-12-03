@@ -11,7 +11,7 @@ const mmss = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart
 export function writePage({ dir, name, video, title, day, kind = 'e2e', rows, total, shots = [], labels }) {
   const passN = rows.filter((r) => r.pass).length
   const failN = rows.length - passN
-  const changed = kind === 'compare' ? rows.filter((r) => r.isNew || (r.before && r.before.pass !== r.pass)).length : 0
+  const changed = kind === 'compare' ? rows.filter((r) => r.isNew || r.changedScreen || (r.before && r.before.pass !== r.pass)).length : 0
   const mark = (p) => (p ? '<span class="ok">✅</span>' : '<span class="bad">❌</span>')
   const rowHtml = rows.map((r, i) => `
     <button class="row${r.pass ? '' : ' fail'}" data-t="${r.start.toFixed(2)}" data-i="${i}">

@@ -10,6 +10,8 @@
 // - --base 로 scene.json 의 주소 대신 다른 서버(예: 바뀌기 전 버전)를 찍는다. --tag 를 주면 작업폴더가 <기능>/<tag> 로 나뉜다 (compare.mjs 가 쓴다)
 // - scene.json 의 mask 가 있으면 녹화 화면 · 실패 사진 · 자막에서 그 글자 · 요소를 가린다 (mask.mjs)
 // - 자막은 화면에 띄우지 않고 시각만 남긴다 (build.mjs 가 조립 때 선명하게 입힌다). --domcap on 이면 화면에도 띄운다
+// - 빠른 녹화(기본): 자막 · 판정 · 강조처럼 보는 사람을 위한 멈춤은 실제로 기다리지 않고 「멈춤 표시(holds)」만 남긴다 → build · compare 가
+//   그 화면을 늘려 붙인다 (녹화 시간 약 절반). 예전처럼 실제로 기다리려면 --fast off 또는 scene.json "fast": false
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -62,6 +64,7 @@ const code = `async (page) => {
   const ORIGIN = ${JSON.stringify(new URL(base).origin)};
   const KEEP = ${JSON.stringify(keep)};
   const DOMCAP = ${opt.domcap === 'on'};
+  const FAST = ${opt.fast !== 'off' && scene.fast !== false};
   const MASK = ${JSON.stringify(mask)};
   const hide = (s) => (${hideText.toString()})(s, MASK.patterns);
   const CLIPS = [
@@ -78,28 +81,69 @@ ${clips.join(',\n')}
       const css = 'position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:2147483647;background:rgba(15,23,42,.9);color:#fff;padding:12px 22px;border-radius:14px;font:600 19px "Pretendard","Malgun Gothic",sans-serif;max-width:92vw;text-align:center;pointer-events:none;line-height:1.45';
       const show = () => { let t; try { t = sessionStorage.getItem('__cap'); } catch {} if (!t || !document.body) return; let d = document.getElementById('__cap'); if (!d) { d = document.createElement('div'); d.id = '__cap'; d.style.cssText = css; document.body.appendChild(d); } if (d.dataset.t !== t) { d.dataset.t = t; d.innerHTML = t; } };
       setInterval(show, 150);
+      // 화살표 커서 — 마우스가 옮겨 가면 미끄러지듯 따라간다 (Playwright 의 마우스는 순간이동이라 보는 사람이 어디로 가는지 모른다)
+      const cursor = () => {
+        if (!document.body || document.getElementById('__cur')) return;
+        const c = document.createElement('div'); c.id = '__cur';
+        let at = null; try { at = JSON.parse(sessionStorage.getItem('__cur') || 'null'); } catch {}
+        const x = at ? at[0] : innerWidth / 2, y = at ? at[1] : innerHeight / 2;
+        c.style.cssText = 'position:fixed;left:0;top:0;width:22px;height:30px;z-index:2147483647;pointer-events:none;transition:transform .32s cubic-bezier(.3,.7,.3,1);transform:translate(' + x + 'px,' + y + 'px)';
+        c.innerHTML = '<svg width="22" height="30" viewBox="0 0 22 30"><path d="M2 2 L2 24 L7.5 18.5 L11 27 L14.5 25.5 L11 17 L19 17 Z" fill="#111" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></svg>';
+        document.body.appendChild(c);
+      };
+      document.addEventListener('DOMContentLoaded', cursor);
+      setInterval(cursor, 300);
+      document.addEventListener('mousemove', (e) => {
+        cursor(); const c = document.getElementById('__cur');
+        if (c) c.style.transform = 'translate(' + e.clientX + 'px,' + e.clientY + 'px)';
+        try { sessionStorage.setItem('__cur', JSON.stringify([e.clientX, e.clientY])); } catch {}
+      }, true);
       document.addEventListener('mousedown', (e) => { const r = document.createElement('div'); r.style.cssText = 'position:fixed;left:' + (e.clientX - 18) + 'px;top:' + (e.clientY - 18) + 'px;width:36px;height:36px;border-radius:50%;border:3px solid #f59e0b;background:rgba(245,158,11,.25);z-index:2147483646;pointer-events:none;transition:transform .5s,opacity .5s'; document.body.appendChild(r); requestAnimationFrame(() => { r.style.transform = 'scale(1.8)'; r.style.opacity = '0'; }); setTimeout(() => r.remove(), 600); }, true);
     }, state);
     if (MASK.selectors.length || MASK.patterns.length) await ctx.addInitScript(${maskInit.toString()}, MASK);
     ctx.setDefaultTimeout(8000); // 없는 요소를 오래 기다리지 않는다 — MCP 호출 시간 한도를 넘으면 브라우저가 닫힌다
     const p = await ctx.newPage();
-    const t0 = Date.now(); const marks = []; const R = []; const caps = []; const shots = []; const zooms = [];
+    // 녹화 영상은 페이지가 처음 그려질 때 시작한다 (빈 about:blank 는 그려지지 않아, 첫 이동이 느리면 영상 시계가 늦게 출발한다).
+    // 곧바로 어두운 빈 화면을 그려 영상 시작 = t0 으로 맞춘다 — 자막 · 멈춤 · 확대 시각이 화면과 어긋나지 않게
+    const t0 = Date.now();
+    await p.setContent('<html style="background:#0f172a;height:100%"></html>').catch(() => {});
+    const marks = []; const R = []; const caps = []; const shots = []; const zooms = []; const holds = [];
+    const now = () => (Date.now() - t0) / 1000;
     const W = (ms = 700) => p.waitForTimeout(ms);
-    const cap = async (html) => { if (p.url() === 'about:blank') await p.goto(BASE); html = hide(html); caps.push({ at: (Date.now() - t0) / 1000, text: html }); if (DOMCAP) await p.evaluate((h) => sessionStorage.setItem('__cap', h), html).catch(() => {}); await W(250); };
-    const rule = async (id, text) => { marks.push({ id, text, at: (Date.now() - t0) / 1000 }); await cap('<b style="color:#fbbf24">' + id + '</b> · ' + text); await W(900); };
+    // 보는 사람을 위한 멈춤 — 실제로 기다리지 않고 「여기서 ms 만큼 화면을 멈춤」만 남긴다 (build.mjs 가 그 화면을 늘려 붙인다).
+    // 화면에 바뀐 것이 녹화에 담기도록 잠깐(0.15초) 실제로 기다린 뒤의 화면을 멈춘다.
+    // 페이지가 반응할 시간이 필요한 곳(클릭 뒤 · 이동 뒤)은 W 로 실제로 기다린다. FAST 가 꺼지면 예전처럼 실제로 기다린다
+    const H = async (ms) => {
+      if (!FAST) return W(ms);
+      const real = Math.min(ms, 150);
+      await W(real);
+      holds.push({ at: now(), ms: ms - real });
+    };
+    const cap = async (html) => { if (p.url() === 'about:blank') await p.goto(BASE); html = hide(html); caps.push({ at: now(), text: html }); if (DOMCAP) await p.evaluate((h) => sessionStorage.setItem('__cap', h), html).catch(() => {}); await H(250); };
+    const rule = async (id, text) => { marks.push({ id, text, at: now() }); await cap('<b style="color:#fbbf24">' + id + '</b> · ' + text); await H(900); };
     const done = async (id, pass, detail = '') => {
       detail = hide(detail); R.push({ id, pass: !!pass, detail: String(detail) });
       if (!pass) { const f = clip.name + '-' + id + '-fail.png'; await p.screenshot({ path: OUT + f }).catch(() => {}); shots.push(f); }
-      await cap((pass ? '✅' : '❌') + ' <b>' + id + '</b> ' + (pass ? '통과' : '실패') + (detail ? ' · ' + detail : '')); await W(1400);
+      await cap((pass ? '✅' : '❌') + ' <b>' + id + '</b> ' + (pass ? '통과' : '실패') + (detail ? ' · ' + detail : '')); await H(1400);
     };
-    const click = async (loc) => { await loc.scrollIntoViewIfNeeded(); await loc.hover(); await W(350); await loc.click(); await W(600); };
-    // 확인하는 곳을 주황 테두리로 잠깐 강조 — 그 자리 · 시각을 남겨 build.mjs 가 영상에서 확대한다 (look(loc, ms, { zoom: false }) 면 확대 안 함)
+    // 커서가 누를 곳으로 미끄러져 간 뒤(0.35초, 실제로 보여야 하는 움직임) 누른다. 누른 뒤 화면이 반응하는 시간은 실제로 기다린다
+    const click = async (loc) => {
+      await loc.scrollIntoViewIfNeeded();
+      const b = await loc.boundingBox().catch(() => null);
+      if (b) await p.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+      await W(350);
+      await loc.click();
+      await W(FAST ? 450 : 600);
+    };
+    // 확인하는 곳을 주황 테두리로 강조 — 그 자리 · 시각을 남겨 build.mjs 가 영상에서 확대한다 (look(loc, ms, { zoom: false }) 면 확대 안 함)
     const look = async (loc, ms = 1300, o = {}) => {
       await loc.scrollIntoViewIfNeeded().catch(() => {});
       const b = await loc.boundingBox().catch(() => null);
-      if (b && o.zoom !== false) zooms.push({ at: (Date.now() - t0) / 1000, ms, x: b.x, y: b.y, w: b.width, h: b.height });
-      if (b) await p.evaluate(([x, y, w, h, ms]) => { const d = document.createElement('div'); d.style.cssText = 'position:fixed;left:' + (x - 6) + 'px;top:' + (y - 6) + 'px;width:' + (w + 12) + 'px;height:' + (h + 12) + 'px;border:3px solid #f59e0b;border-radius:10px;box-shadow:0 0 0 4px rgba(245,158,11,.25);z-index:2147483645;pointer-events:none;transition:opacity .3s'; document.body.appendChild(d); setTimeout(() => { d.style.opacity = '0'; setTimeout(() => d.remove(), 300); }, ms); }, [b.x, b.y, b.width, b.height, ms]);
-      await W(ms);
+      const keep = FAST ? 700 : ms; // 테두리가 실제로 남아 있는 시간 — 뒤따르는 판정(✅/❌)의 멈춘 화면에도 보이게
+      if (b) await p.evaluate(([x, y, w, h, ms]) => { const d = document.createElement('div'); d.style.cssText = 'position:fixed;left:' + (x - 6) + 'px;top:' + (y - 6) + 'px;width:' + (w + 12) + 'px;height:' + (h + 12) + 'px;border:3px solid #f59e0b;border-radius:10px;box-shadow:0 0 0 4px rgba(245,158,11,.25);z-index:2147483645;pointer-events:none;transition:opacity .3s'; document.body.appendChild(d); setTimeout(() => { d.style.opacity = '0'; setTimeout(() => d.remove(), 300); }, ms); }, [b.x, b.y, b.width, b.height, keep]);
+      if (b) await W(120); // 테두리가 녹화 화면에 그려질 때까지
+      if (b && o.zoom !== false) zooms.push({ at: now(), ms, x: b.x, y: b.y, w: b.width, h: b.height });
+      await H(ms);
     };
     let error = null;
     try { await clip.body({ p, BASE, W, cap, rule, done, click, look }); }
@@ -110,7 +154,7 @@ ${clips.join(',\n')}
     }
     // 결과를 저장소에 넣고 storageState 로 파일에 내보낸다 (녹화 코드는 파일을 직접 쓸 수 없다)
     if (!p.url().startsWith(ORIGIN)) await p.goto(BASE).catch(() => {});
-    await p.evaluate((r) => localStorage.setItem('__e2e_result', JSON.stringify(r)), { R, marks, caps, error, shots, zooms, vw: clip.w, vh: clip.h }).catch(() => {});
+    await p.evaluate((r) => localStorage.setItem('__e2e_result', JSON.stringify(r)), { R, marks, caps, error, shots, zooms, holds, vw: clip.w, vh: clip.h }).catch(() => {});
     const st = await ctx.storageState({ path: OUT + clip.name + '.storage.json' });
     const ls = (st.origins.find((o) => o.origin === ORIGIN) || { localStorage: [] }).localStorage;
     state = Object.fromEntries(ls.filter((x) => KEEP.includes(x.name)).map((x) => [x.name, x.value]));

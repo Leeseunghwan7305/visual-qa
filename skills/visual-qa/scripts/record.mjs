@@ -29,7 +29,7 @@ const pwPath = found.path
 
 // 1) wrap.mjs 로 같은 녹화 코드를 만든다 (실행 파일은 작업 폴더 밖 임시 위치에)
 const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'visual-qa-run-'))
-const pass = ['only', 'base', 'tag', 'work', 'domcap'].flatMap((k) => (opt[k] ? ['--' + k, opt[k]] : []))
+const pass = ['only', 'base', 'tag', 'work', 'domcap', 'fast'].flatMap((k) => (opt[k] ? ['--' + k, opt[k]] : []))
 const w = spawnSync(process.execPath, [path.join(here, 'wrap.mjs'), dir, ...pass, '--run-dir', runDir], { encoding: 'utf8' })
 if (w.status !== 0) { console.error(w.stderr || w.stdout); process.exit(1) }
 const info = JSON.parse(w.stdout)

@@ -14,6 +14,7 @@ import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { writePage } from './page.mjs'
 import { zoomFilter, zoomPlan } from './zoom.mjs'
+import { holdFilter, timeMap } from './holds.mjs'
 
 const [dir, ...rest] = process.argv.slice(2)
 const opt = {}
@@ -119,19 +120,22 @@ for (const c of clips) {
   const [vw, vh] = m.vw && m.vh ? [m.vw, m.vh] : probe(['-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', path.join(work, c + '.webm')]).split(',').map(Number)
   const sf = Math.min(TW / vw, TH / vh)
   const fw = Math.floor((vw * sf) / 2) * 2, fh = Math.floor((vh * sf) / 2) * 2
-  const plan = ZOOM ? zoomPlan(m.zooms, vw, vh, { max: ZOOM_MAX }) : []
+  // 빠른 녹화의 멈춤 표시 → 그 순간 화면을 늘린다 (holds.mjs). 모든 시각은 늘린 영상 기준(hm)으로 옮긴다
+  const hm = timeMap(m.holds)
+  const plan = ZOOM ? zoomPlan((m.zooms || []).map((z) => ({ ...z, at: hm(z.at) })), vw, vh, { max: ZOOM_MAX }) : []
   const fit = zoomFilter(plan, vw, vh, fw, fh) || `scale=${fw}:${fh}:flags=lanczos`
   zoomCount += plan.length
-  // 확대는 녹화 시각 기준으로 계산하고, 그 뒤에 배속 (setpts) — 자막 · 장 시각도 atS() 로 같이 줄인다
-  run(['-i', c + '.webm', '-vf', `${fit},pad=${TW}:${TH}:(ow-iw)/2:(oh-ih)/2:color=${BG},setsar=1${SPEED !== 1 ? `,setpts=PTS/${SPEED},fps=25` : ''}`, ...enc, mp4])
+  // 멈춤 → 확대(늘린 시각 기준) → 배속 (setpts) — 자막 · 장 시각도 atS(hm()) 로 같이 옮긴다
+  run(['-i', c + '.webm', '-vf', `${holdFilter(m.holds)},${fit},pad=${TW}:${TH}:(ow-iw)/2:(oh-ih)/2:color=${BG},setsar=1${SPEED !== 1 ? `,setpts=PTS/${SPEED},fps=25` : ''}`, ...enc, mp4])
   const d = dur(path.join(work, mp4))
+  const at = (t) => atS(hm(t))
   const cs = m.caps || []
-  cs.forEach((x, i) => caps.push({ start: offset + atS(x.at), end: offset + (i + 1 < cs.length ? atS(cs[i + 1].at) : d), html: x.text }))
+  cs.forEach((x, i) => caps.push({ start: offset + at(x.at), end: offset + (i + 1 < cs.length ? at(cs[i + 1].at) : d), html: x.text }))
   const byId = Object.fromEntries((m.R || []).map((r) => [r.id, r]))
   const marks = m.marks || []
   marks.forEach((x, i) => {
     const r = byId[x.id] || { pass: false, detail: m.error ? '도중 멈춤: ' + m.error.slice(0, 60) : '판정 없음' }
-    scenes.push({ id: x.id, text: strip(x.text), start: offset + atS(x.at), end: offset + (i + 1 < marks.length ? atS(marks[i + 1].at) : d), pass: !!r.pass, detail: strip(r.detail || '') })
+    scenes.push({ id: x.id, text: strip(x.text), start: offset + at(x.at), end: offset + (i + 1 < marks.length ? at(marks[i + 1].at) : d), pass: !!r.pass, detail: strip(r.detail || '') })
   })
   if (m.error && !marks.length) scenes.push({ id: c, text: '클립 도중 멈춤', start: offset, end: offset + d, pass: false, detail: m.error.slice(0, 80) })
   parts.push(mp4); offset += d
