@@ -81,6 +81,17 @@ ${clips.join(',\n')}
       const css = 'position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:2147483647;background:rgba(15,23,42,.9);color:#fff;padding:12px 22px;border-radius:14px;font:600 19px "Pretendard","Malgun Gothic",sans-serif;max-width:92vw;text-align:center;pointer-events:none;line-height:1.45';
       const show = () => { let t; try { t = sessionStorage.getItem('__cap'); } catch {} if (!t || !document.body) return; let d = document.getElementById('__cap'); if (!d) { d = document.createElement('div'); d.id = '__cap'; d.style.cssText = css; document.body.appendChild(d); } if (d.dataset.t !== t) { d.dataset.t = t; d.innerHTML = t; } };
       setInterval(show, 150);
+      // 화면이 잠잠한지 재는 시계 — 앱 화면이 마지막으로 바뀐 때 (녹화용 덧그림: 커서 · 자막 · 강조 · 가림은 빼고)
+      window.__vqaLast = performance.now();
+      const ours = (n) => { const e = n && (n.nodeType === 1 ? n : n.parentElement); return !!(e && e.closest && e.closest('#__cur,#__cap,#__vqa_mask,#__vqa_mask_css,[data-vqa]')); };
+      new MutationObserver((ms) => {
+        for (const m of ms) {
+          if (ours(m.target)) continue;
+          if (m.type === 'childList' && [...m.addedNodes, ...m.removedNodes].every(ours) && (m.addedNodes.length || m.removedNodes.length)) continue;
+          window.__vqaLast = performance.now(); return;
+        }
+      }).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+      for (const ev of ['input', 'keydown', 'scroll', 'transitionstart']) addEventListener(ev, () => { window.__vqaLast = performance.now(); }, true);
       // 화살표 커서 — 마우스가 옮겨 가면 미끄러지듯 따라간다 (Playwright 의 마우스는 순간이동이라 보는 사람이 어디로 가는지 모른다)
       const cursor = () => {
         if (!document.body || document.getElementById('__cur')) return;
@@ -98,7 +109,7 @@ ${clips.join(',\n')}
         if (c) c.style.transform = 'translate(' + e.clientX + 'px,' + e.clientY + 'px)';
         try { sessionStorage.setItem('__cur', JSON.stringify([e.clientX, e.clientY])); } catch {}
       }, true);
-      document.addEventListener('mousedown', (e) => { const r = document.createElement('div'); r.style.cssText = 'position:fixed;left:' + (e.clientX - 18) + 'px;top:' + (e.clientY - 18) + 'px;width:36px;height:36px;border-radius:50%;border:3px solid #f59e0b;background:rgba(245,158,11,.25);z-index:2147483646;pointer-events:none;transition:transform .5s,opacity .5s'; document.body.appendChild(r); requestAnimationFrame(() => { r.style.transform = 'scale(1.8)'; r.style.opacity = '0'; }); setTimeout(() => r.remove(), 600); }, true);
+      document.addEventListener('mousedown', (e) => { const r = document.createElement('div'); r.dataset.vqa = '1'; r.style.cssText = 'position:fixed;left:' + (e.clientX - 18) + 'px;top:' + (e.clientY - 18) + 'px;width:36px;height:36px;border-radius:50%;border:3px solid #f59e0b;background:rgba(245,158,11,.25);z-index:2147483646;pointer-events:none;transition:transform .5s,opacity .5s'; document.body.appendChild(r); requestAnimationFrame(() => { r.style.transform = 'scale(1.8)'; r.style.opacity = '0'; }); setTimeout(() => r.remove(), 600); }, true);
     }, state);
     if (MASK.selectors.length || MASK.patterns.length) await ctx.addInitScript(${maskInit.toString()}, MASK);
     ctx.setDefaultTimeout(8000); // 없는 요소를 오래 기다리지 않는다 — MCP 호출 시간 한도를 넘으면 브라우저가 닫힌다
@@ -109,7 +120,29 @@ ${clips.join(',\n')}
     await p.setContent('<html style="background:#0f172a;height:100%"></html>').catch(() => {});
     const marks = []; const R = []; const caps = []; const shots = []; const zooms = []; const holds = [];
     const now = () => (Date.now() - t0) / 1000;
-    const W = (ms = 700) => p.waitForTimeout(ms);
+    // 진행 중인 요청 (오래 걸리는 연결 — 실시간 알림 · 웹소켓 — 은 3초 지나면 세지 않는다)
+    const inflight = new Map();
+    p.on('request', (r) => { if (!['eventsource', 'websocket'].includes(r.resourceType())) inflight.set(r, Date.now()); });
+    p.on('requestfinished', (r) => inflight.delete(r)); p.on('requestfailed', (r) => inflight.delete(r));
+    const busy = () => { const t = Date.now(); for (const s of inflight.values()) if (t - s < 3000) return true; return false; };
+    const sleep = (ms) => p.waitForTimeout(ms);
+    // 장면의 W(ms) — 빠른 녹화면 「최대 ms」: 요청이 다 끝나고 화면이 QUIET 초 동안 안 바뀌면 바로 넘어간다
+    // (입력 뒤 검색처럼 잠깐 쉬었다 바뀌는 화면도 놓치지 않게 0.4초는 지켜본다). 끝없는 애니메이션(로딩 점 등)은 보지 않는다
+    const QUIET = 400;
+    const W = async (ms = 700) => {
+      if (!FAST || ms <= QUIET + 100) return sleep(ms);
+      const end = Date.now() + ms;
+      await sleep(QUIET); // 기다리기 시작한 뒤 적어도 QUIET 동안은 지켜본다 (입력 뒤 0.25초 쉬었다 검색하는 화면 등)
+      while (Date.now() < end - 60) {
+        const idle = await p.evaluate(() => {
+          const anim = document.getAnimations ? document.getAnimations().some((a) => a.playState === 'running' && a.effect && a.effect.getTiming().iterations !== Infinity && !(a.effect.target && a.effect.target.closest && a.effect.target.closest('#__cur,[data-vqa]'))) : false;
+          return anim ? 0 : performance.now() - (window.__vqaLast || 0);
+        }).catch(() => 0);
+        if (idle >= QUIET && !busy()) return;
+        await sleep(60);
+      }
+      const left = end - Date.now(); if (left > 0) await sleep(left);
+    };
     // 보는 사람을 위한 멈춤 — 실제로 기다리지 않고 「여기서 ms 만큼 화면을 멈춤」만 남긴다 (build.mjs 가 그 화면을 늘려 붙인다).
     // 화면에 바뀐 것이 녹화에 담기도록 잠깐(0.15초) 실제로 기다린 뒤의 화면을 멈춘다.
     // 페이지가 반응할 시간이 필요한 곳(클릭 뒤 · 이동 뒤)은 W 로 실제로 기다린다. FAST 가 꺼지면 예전처럼 실제로 기다린다
@@ -140,7 +173,7 @@ ${clips.join(',\n')}
       await loc.scrollIntoViewIfNeeded().catch(() => {});
       const b = await loc.boundingBox().catch(() => null);
       const keep = FAST ? 700 : ms; // 테두리가 실제로 남아 있는 시간 — 뒤따르는 판정(✅/❌)의 멈춘 화면에도 보이게
-      if (b) await p.evaluate(([x, y, w, h, ms]) => { const d = document.createElement('div'); d.style.cssText = 'position:fixed;left:' + (x - 6) + 'px;top:' + (y - 6) + 'px;width:' + (w + 12) + 'px;height:' + (h + 12) + 'px;border:3px solid #f59e0b;border-radius:10px;box-shadow:0 0 0 4px rgba(245,158,11,.25);z-index:2147483645;pointer-events:none;transition:opacity .3s'; document.body.appendChild(d); setTimeout(() => { d.style.opacity = '0'; setTimeout(() => d.remove(), 300); }, ms); }, [b.x, b.y, b.width, b.height, keep]);
+      if (b) await p.evaluate(([x, y, w, h, ms]) => { const d = document.createElement('div'); d.dataset.vqa = '1'; d.style.cssText = 'position:fixed;left:' + (x - 6) + 'px;top:' + (y - 6) + 'px;width:' + (w + 12) + 'px;height:' + (h + 12) + 'px;border:3px solid #f59e0b;border-radius:10px;box-shadow:0 0 0 4px rgba(245,158,11,.25);z-index:2147483645;pointer-events:none;transition:opacity .3s'; document.body.appendChild(d); setTimeout(() => { d.style.opacity = '0'; setTimeout(() => d.remove(), 300); }, ms); }, [b.x, b.y, b.width, b.height, keep]);
       if (b) await W(120); // 테두리가 녹화 화면에 그려질 때까지
       if (b && o.zoom !== false) zooms.push({ at: now(), ms, x: b.x, y: b.y, w: b.width, h: b.height });
       await H(ms);
