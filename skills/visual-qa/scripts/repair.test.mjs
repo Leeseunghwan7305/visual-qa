@@ -17,6 +17,7 @@ test('못 찾은 요소 설명을 읽는다', () => {
   assert.deepEqual(parseLocator("locator('.ws').getByText('찾은 글').first()"), { method: 'getByText', name: '찾은 글' })
   assert.deepEqual(parseLocator("getByLabel('수집 키워드', { exact: true })"), { method: 'getByLabel', name: '수집 키워드' })
   assert.equal(parseLocator("locator('#x')"), null)
+  assert.deepEqual(parseLocator("getByRole('heading', { name: /어디까지 왔는지/i })"), { method: 'getByRole', role: 'heading', name: '어디까지 왔는지', literal: '/어디까지 왔는지/i' })
 })
 
 test('화면 구조에서 이름 · 글을 꺼낸다', () => {

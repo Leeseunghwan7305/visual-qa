@@ -7,9 +7,17 @@ export const BG = '0x0f172a'
 // ASS 색은 &HBBGGRR&
 export const C = { white: '&HFFFFFF&', dim: '&HE1D5CB&', faint: '&HB8A394&', accent: '&HFCB4A5&', green: '&H80DE4A&', red: '&H7171F8&', yellow: '&H24BFFB&' }
 export const dot = (pass) => `{\\c${pass ? C.green : C.red}}●{\\c${C.white}}`
-/** 캡션 글 속 ✅ / ❌ → 색 점 */
-export const emojiToDot = (s) => String(s).replace(/✅/g, dot(true)).replace(/❌/g, dot(false))
-const assSafe = (s) => String(s).replace(/<[^>]+>/g, '').replace(/[{}]/g, '').replace(/\r?\n/g, ' ')
+export const warnMark = `{\\c${C.yellow}}▲{\\c${C.white}}`
+/** 캡션 글 속 ✅ / ❌ → 색 점, ⚠ → 노란 세모 (글꼴에 없는 이모지가 빈 네모로 나오지 않게) */
+export const emojiToDot = (s) => String(s).replace(/\uFE0F/g, '').replace(/✅/g, dot(true)).replace(/❌/g, dot(false)).replace(/⚠/g, warnMark)
+/**
+ * 그 밖의 이모지(☕ 🙏 📱 …) — 한글 글꼴에 없어 깨진 모양으로 나온다. Windows 는 흑백 기호 글꼴(Segoe UI Symbol)로 그 글자만 바꿔 그리고,
+ * 다른 운영체제는 컬러 이모지 글꼴을 자막에 쓸 수 없어 뺀다 (끌 수 있는 자막 트랙 · 보기 페이지에는 그대로 남는다)
+ */
+export function emojiFont(s, font, platform = process.platform) {
+  return String(s).replace(/\uFE0F/g, '').replace(/\p{Extended_Pictographic}/gu, (ch) => (platform === 'win32' ? `{\\fnSegoe UI Symbol}${ch}{\\fn${font}}` : ''))
+}
+const assSafe =(s) => String(s).replace(/<[^>]+>/g, '').replace(/[{}]/g, '').replace(/\r?\n/g, ' ')
 const cut = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s)
 
 let gradOk = null
@@ -38,7 +46,7 @@ export function introLines(W, H, { kicker, title, sub }) {
 
 /**
  * 끝 화면 글자 — 큰 결과 + 장면별 한 줄 (최대 8개)
- * @param {{ head: string, ok: boolean, sub: string, items: { pass: boolean | null, id: string, text: string, note?: string }[] }} o
+ * @param {{ head: string, ok: boolean, sub: string, items: { pass: boolean | null, warn?: boolean, id: string, text: string, note?: string }[] }} o
  */
 export function outroLines(W, H, { head, ok, sub, items }) {
   const fs = Math.round(H * 0.028)
@@ -51,7 +59,7 @@ export function outroLines(W, H, { head, ok, sub, items }) {
     `{${at(W / 2, top - H * 0.12)}\\fs${Math.round(H * 0.026)}\\b0\\c${C.dim}}${assSafe(sub)}`,
   ]
   shown.forEach((it, i) => {
-    const mark = it.pass === null ? `{\\c${C.faint}}○{\\c${C.white}}` : dot(it.pass)
+    const mark = it.pass === null ? `{\\c${C.faint}}○{\\c${C.white}}` : it.pass && it.warn ? warnMark : dot(it.pass)
     out.push(`{\\an4\\pos(${Math.round(left)},${Math.round(top + i * lh)})\\fs${fs}\\b0}${mark}  {\\b1\\c${C.yellow}}${assSafe(it.id)}{\\b0\\c${C.white}}  ${cut(assSafe(it.text), 34)}${it.note ? `{\\c${C.faint}}  ·  ${cut(assSafe(it.note), 24)}` : ''}`)
   })
   if (items.length > shown.length) out.push(`{\\an4\\pos(${Math.round(left)},${Math.round(top + shown.length * lh)})\\fs${Math.round(fs * 0.85)}\\c${C.faint}}… 외 ${items.length - shown.length}개`)

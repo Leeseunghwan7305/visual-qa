@@ -7,7 +7,7 @@
 //   (보이는지 · 글자 · 값)으로 찍은 뒤 브라우저를 닫는다
 // - 확인 하나 = 장면 하나: 확인(expect) 앞까지의 동작이 그 장면이 되고, 확인이 done() 판정으로 바뀐다
 //   (toBeVisible · toContainText · toHaveText · toHaveValue · toBeChecked). 확인을 안 찍었으면 끝에 TODO 판정을 남긴다
-// - 장면 이름은 「TODO」로 둔다 — Claude 나 사람이 한 줄로 고친다. 초안은 test.mjs 로 바로 돌려 볼 수 있다
+// - 장면 이름은 「TODO」로 둔다 — Claude 나 사람이 한 줄로 고친다. 초안은 check.mjs 로 바로 돌려 볼 수 있다
 // - 폴더가 없으면 scene.json 까지 만들고, 있으면 다음 번호 클립(clipN)으로 더한다. 있는 파일은 덮어쓰지 않는다
 import fs from 'node:fs'
 import os from 'node:os'
@@ -58,7 +58,7 @@ export function toBody(src, base, firstId = 1) {
     else out.push(l.replace(/^await page\./, 'await p.').replace(/;?$/, ';') + ' await W(400);')
   }
   if (open) out.push(`// TODO: 확인할 곳을 정해 판정 — 예) const t = p.getByText('…'); await look(t); await done('S${n}', await t.isVisible(), '읽은 값');`)
-  return { body: `// scene-new.mjs 로 만든 초안 — 장면 이름(TODO)을 고치고 test.mjs 로 돌려 본다\n${out.join('\n').trim()}\n`, last: n }
+  return { body: `// scene-new.mjs 로 만든 초안 — 장면 이름(TODO)을 고치고 check.mjs 로 돌려 본다\n${out.join('\n').trim()}\n`, last: n }
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

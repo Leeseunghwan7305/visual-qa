@@ -19,7 +19,7 @@ import { writePage } from './page.mjs'
 import { heldFile, timeMap } from './holds.mjs'
 import { diffBoxes, grayFrame } from './diff.mjs'
 import { clipVideo, hasClip } from './frames.mjs'
-import { cardFile as makeCard, introLines, outroLines, dot } from './cards.mjs'
+import { cardFile as makeCard, introLines, outroLines, dot, emojiFont } from './cards.mjs'
 
 const [dir, ...rest] = process.argv.slice(2)
 const opt = {}
@@ -191,7 +191,7 @@ const spotText = (r) => (r.spots === 'whole' ? '화면 전체가 다름' : r.spo
 const changed = rows.filter((r) => !r.before || r.before.pass !== r.after.pass || r.spots)
 const fs1 = Math.round(FH * 0.034)
 const day = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10)
-const dlg = (st, en, style, text) => ass.push(`Dialogue: 0,${assTime(st)},${assTime(en)},${style},,0,0,0,,${text}`)
+const dlg = (st, en, style, text) => ass.push(`Dialogue: 0,${assTime(st)},${assTime(en)},${style},,0,0,0,,${emojiFont(text, FONT)}`)
 for (const text of introLines(FW, FH, { kicker: `전후 비교 · ${LB} ↔ ${LA}`, title, sub: `${day}  ·  장면 ${rows.length}개` })) dlg(0, CARD, 'Title', text)
 for (const r of rows) {
   dlg(r.start, r.end, 'LabelL', `${assEsc(LB)}  ${mark(r.before)}`)

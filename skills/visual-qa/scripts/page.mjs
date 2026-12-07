@@ -14,7 +14,7 @@ const ICON = {
   play: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.5v9l7-4.5z" fill="currentColor"/></svg>',
 }
 
-// rows: [{ id, text, start, pass, detail, before?: { pass } | null, isNew?: boolean, changedScreen?: boolean }]
+// rows: [{ id, text, start, pass, detail, layout?: [{ kind, where, detail }], before?: { pass } | null, isNew?: boolean, changedScreen?: boolean }]
 export function writePage({ dir, name, video, title, day, kind = 'e2e', rows, total, shots = [], labels }) {
   const cmp = kind === 'compare'
   const passN = rows.filter((r) => r.pass).length
@@ -31,11 +31,11 @@ export function writePage({ dir, name, video, title, day, kind = 'e2e', rows, to
   }).join('')
 
   const rowHtml = rows.map((r, i) => {
-    const tags = cmp ? [
+    const tags = (cmp ? [
       r.isNew ? '<span class="tag new">새 장면</span>' : '',
       !r.isNew && r.before && r.before.pass !== r.pass ? '<span class="tag chg">판정 달라짐</span>' : '',
       r.changedScreen ? '<span class="tag chg">화면 달라짐</span>' : '',
-    ].join('') : ''
+    ].join('') : '') + (r.layout || []).map((x) => `<span class="tag chg" title="${esc(x.where)} · ${esc(x.detail)}">⚠ ${esc(x.kind)}</span>`).join('')
     const res = cmp
       ? `<span class="res">${r.isNew ? '<span class="pill none">없음</span>' : pill(r.before?.pass, r.before?.pass ? '통과' : '실패')}<i>→</i>${pill(r.pass)}</span>`
       : `<span class="res">${pill(r.pass)}</span>`

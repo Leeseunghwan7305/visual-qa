@@ -16,7 +16,7 @@ import { writePage } from './page.mjs'
 import { zoomFilter, zoomPlan } from './zoom.mjs'
 import { holdFilter, timeMap } from './holds.mjs'
 import { clipVideo, hasClip } from './frames.mjs'
-import { cardFile, introLines, outroLines, emojiToDot } from './cards.mjs'
+import { cardFile, introLines, outroLines, emojiToDot, emojiFont } from './cards.mjs'
 
 const [dir, ...rest] = process.argv.slice(2)
 const opt = {}
@@ -139,7 +139,7 @@ for (const c of clips) {
   const marks = m.marks || []
   marks.forEach((x, i) => {
     const r = byId[x.id] || { pass: false, detail: m.error ? '도중 멈춤: ' + m.error.slice(0, 60) : '판정 없음' }
-    scenes.push({ id: x.id, text: strip(x.text), start: offset + at(x.at), end: offset + (i + 1 < marks.length ? at(marks[i + 1].at) : d), pass: !!r.pass, detail: strip(r.detail || '') })
+    scenes.push({ id: x.id, text: strip(x.text), start: offset + at(x.at), end: offset + (i + 1 < marks.length ? at(marks[i + 1].at) : d), pass: !!r.pass, detail: strip(r.detail || ''), layout: r.layout || [] })
   })
   if (m.error && !marks.length) scenes.push({ id: c, text: '클립 도중 멈춤', start: offset, end: offset + d, pass: false, detail: m.error.slice(0, 80) })
   parts.push(mp4); offset += d
@@ -153,8 +153,8 @@ const day = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10)
 for (const text of introLines(TW, TH, { kicker: '화면 검증 · E2E', title, sub: `${day}  ·  장면 ${scenes.length}개` })) titles.push({ start: 0, end: CARD, text })
 for (const text of outroLines(TW, TH, {
   head: `${passN} / ${scenes.length} 통과`, ok: !failed.length,
-  sub: failed.length ? `실패한 장면 ${failed.length}개 — ${failed.map((s) => s.id).join(' · ')}` : `${title} · 모든 장면 통과`,
-  items: scenes.map((s) => ({ pass: s.pass, id: s.id, text: s.text, note: s.pass ? '' : s.detail })),
+  sub: failed.length ? `실패한 장면 ${failed.length}개 — ${failed.map((s) => s.id).join(' · ')}` : `${title} · 모든 장면 통과${scenes.some((s) => s.layout && s.layout.length) ? ` · 화면 문제 ${scenes.reduce((n, s) => n + (s.layout || []).length, 0)}곳` : ''}`,
+  items: scenes.map((s) => ({ pass: s.pass, warn: !!(s.layout && s.layout.length), id: s.id, text: s.text, note: s.pass ? (s.layout && s.layout.length ? '화면 문제 · ' + [...new Set(s.layout.map((x) => x.kind))].join(' · ') : '') : s.detail })),
 })) titles.push({ start: offset, end: total, text })
 
 // 4) 이어 붙이기
@@ -173,8 +173,8 @@ const ass = [
   `Style: Cap,${FONT},${fsz},&H00FFFFFF,&H00FFFFFF,&H00271A12,&H00271A12,1,0,0,0,100,100,0,0,3,${Math.round(fsz * 0.45)},0,2,80,80,${Math.round(TH * 0.035)},1`,
   `Style: Title,${FONT},${Math.round(TH * 0.06)},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,1,0,0,0,100,100,0,0,1,0,0,5,80,80,0,1`,
   '', '[Events]', 'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
-  ...titles.map((t) => `Dialogue: 0,${assTime(t.start)},${assTime(t.end)},Title,,0,0,0,,${t.text}`),
-  ...caps.map((c) => `Dialogue: 0,${assTime(c.start)},${assTime(c.end)},Cap,,0,0,0,,${capText(c.html)}`),
+  ...titles.map((t) => `Dialogue: 0,${assTime(t.start)},${assTime(t.end)},Title,,0,0,0,,${emojiFont(t.text, FONT)}`),
+  ...caps.map((c) => `Dialogue: 0,${assTime(c.start)},${assTime(c.end)},Cap,,0,0,0,,${emojiFont(capText(c.html), FONT)}`),
 ]
 fs.writeFileSync(path.join(work, 'burn.ass'), ass.join('\n') + '\n', 'utf8')
 fs.writeFileSync(path.join(work, 'demo.srt'), scenes.map((s, i) => `${i + 1}\n${srtTime(s.start)} --> ${srtTime(s.end)}\n${s.id} ${s.pass ? '✅' : '❌'} ${s.text}\n`).join('\n'), 'utf8')
@@ -200,5 +200,6 @@ console.log(JSON.stringify({
   mp4: path.join(outDir, name + '.mp4'), page, mb: +(fs.statSync(path.join(outDir, name + '.mp4')).size / 1e6).toFixed(1),
   seconds: Math.round(total), scenes: scenes.length, passed: passN, failed: failed.map((s) => s.id), zooms: zoomCount, speed: SPEED,
   short: scenes.filter((s) => s.end - s.start < 2).map((s) => s.id), failShots: shots.map((f) => `${name}_${f}`),
+  layout: scenes.flatMap((s) => (s.layout || []).map((x) => `${s.id}: ${x.kind} · ${x.where} · ${x.detail}`)),
   errors: clips.filter((c) => meta[c].error).map((c) => `${c}: ${meta[c].error.slice(0, 120)}`),
 }, null, 1))

@@ -1,6 +1,6 @@
 // 장면 폴더(scene.json + clipN.body.js)를 녹화 코드 하나로 묶는다 — Playwright MCP browser_run_code_unsafe 의 filename 으로 넘겨 한 번에 실행.
 //
-//   node wrap.mjs <장면폴더> [--only clip2,clip3] [--work 작업폴더] [--run-dir 폴더] [--domcap on] [--base 주소] [--tag before|after] [--sharp on]
+//   node wrap.mjs <장면폴더> [--only clip2,clip3] [--work 작업폴더] [--run-dir 폴더] [--domcap on] [--base 주소] [--tag before|after] [--sharp on] [--layout warn|fail|off]
 //
 // - 클립을 순서대로 하나씩 녹화한다 (동시에 돌리지 않는다). 앞 클립의 브라우저 저장소 데이터(scene.json 의 keep 키)를 다음 클립에 넘긴다
 // - --only 면 그 클립만 다시 찍는다. 앞 클립 데이터는 작업폴더에 남은 <앞 클립>.storage.json 에서 가져온다
@@ -14,10 +14,15 @@
 //   그 화면을 늘려 붙인다 (녹화 시간 약 절반). 예전처럼 실제로 기다리려면 --fast off 또는 scene.json "fast": false
 // - 선명 모드(--sharp on 또는 scene.json "sharp": true): Playwright 녹화 대신 2배 해상도 스크린샷을 이어 찍는다 (<clip>.frames/).
 //   글자 · 1px 선이 또렷하고 확대한 곳도 선명하다. 대신 초당 10~15장이라 빠른 애니메이션은 조금 끊겨 보인다 (frames.mjs 가 영상으로 만든다)
+// - 화면 문제 자동 검사(layout.mjs): 판정(done) 순간마다 가로 넘침 · 글자 잘림 · 겹침 · 깨진 이미지를 찾아 빨간 점선 + ⚠ 자막으로 남긴다.
+//   --layout fail 이면 그 장면을 ❌ 로, --layout off · scene.json "layout": false 면 끈다
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { maskConfig, maskInit, hideText } from './mask.mjs'
+import { scanLayout, freshIssues } from './layout.mjs'
+import { clipHash } from './changes.mjs'
+import { loadAuth } from './login.mjs'
 
 const [dir, ...rest] = process.argv.slice(2)
 if (!dir) throw new Error('사용법: node wrap.mjs <장면폴더> [--only clip2] [--work 작업폴더] [--run-dir 폴더]')
@@ -35,6 +40,8 @@ if (!base) throw new Error('앱 주소가 없습니다 — scene.json 의 base �
 // 장면 폴더의 helpers.js (선택) — 로그인처럼 프로젝트마다 다른 도우미를 장면마다 앞에 넣는다
 const helpers = fs.existsSync(path.join(sceneDir, 'helpers.js')) ? fs.readFileSync(path.join(sceneDir, 'helpers.js'), 'utf8') : ''
 const keep = scene.keep || []
+// 저장된 로그인 상태 (scene.json "auth", login.mjs) — 클립 설정 "auth": false 면 그 클립은 로그아웃 상태로
+const auth = loadAuth(scene.auth)
 const mask = maskConfig(scene.mask)
 const only = opt.only ? opt.only.split(',') : null
 const all = scene.clips.map((c) => c.name)
@@ -56,7 +63,7 @@ const clips = picked.map((name) => {
   const c = scene.clips.find((x) => x.name === name)
   const [w, h] = (c.size || '1280x800').split('x').map(Number)
   const body = fs.readFileSync(path.join(sceneDir, name + '.body.js'), 'utf8')
-  return `{ name: ${JSON.stringify(name)}, w: ${w}, h: ${h}, fresh: ${!!c.fresh}, body: async ({ p, BASE, W, cap, rule, done, click, look }) => {\n${helpers}\n${body}\n} }`
+  return `{ name: ${JSON.stringify(name)}, hash: ${JSON.stringify(clipHash(sceneDir, scene, name, opt))}, w: ${w}, h: ${h}, fresh: ${!!c.fresh}, auth: ${c.auth !== false && !!auth}, body: async ({ p, BASE, W, cap, rule, done, click, look }) => {\n${helpers}\n${body}\n} }`
 })
 
 const out = work.replace(/\\/g, '/') + '/'
@@ -65,9 +72,14 @@ const code = `async (page) => {
   const BASE = ${JSON.stringify(base)};
   const ORIGIN = ${JSON.stringify(new URL(base).origin)};
   const KEEP = ${JSON.stringify(keep)};
+  const AUTH = ${JSON.stringify(auth)};
   const DOMCAP = ${opt.domcap === 'on'};
   const FAST = ${opt.fast !== 'off' && scene.fast !== false};
   const SHARP = ${opt.sharp ? opt.sharp === 'on' : scene.sharp === true};
+  const LAYOUT = ${JSON.stringify(opt.layout || (scene.layout === false ? 'off' : 'warn'))};
+  const LAYOUT_OPT = ${JSON.stringify({ ignore: scene.layoutIgnore || [] })};
+  const scanLayout = ${scanLayout.toString()};
+  const freshIssues = ${freshIssues.toString()};
   const MASK = ${JSON.stringify(mask)};
   const hide = (s) => (${hideText.toString()})(s, MASK.patterns);
   const CLIPS = [
@@ -78,7 +90,7 @@ ${clips.join(',\n')}
   const summary = [];
   for (const clip of CLIPS) {
     if (clip.fresh) state = null; // scene.json 에서 fresh: true 면 앞 클립 데이터를 이어받지 않는다
-    const ctx = await browser.newContext({ viewport: { width: clip.w, height: clip.h }, ...(SHARP ? { deviceScaleFactor: 2 } : { recordVideo: { dir: OUT + 'raw', size: { width: clip.w, height: clip.h } } }), locale:${JSON.stringify(scene.locale || 'ko-KR')} });
+    const ctx = await browser.newContext({ viewport: { width: clip.w, height: clip.h }, ...(clip.auth ? { storageState: AUTH } : {}), ...(SHARP ? { deviceScaleFactor: 2 } : { recordVideo: { dir: OUT + 'raw', size: { width: clip.w, height: clip.h } } }), locale:${JSON.stringify(scene.locale || 'ko-KR')} });
     await ctx.addInitScript((st) => {
       try { if (st && !sessionStorage.getItem('__restored')) { for (const [k, v] of Object.entries(st)) localStorage.setItem(k, v); sessionStorage.setItem('__restored', '1'); } } catch {}
       const css = 'position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:2147483647;background:rgba(15,23,42,.9);color:#fff;padding:12px 22px;border-radius:14px;font:600 19px "Pretendard","Malgun Gothic",sans-serif;max-width:92vw;text-align:center;pointer-events:none;line-height:1.45';
@@ -117,10 +129,14 @@ ${clips.join(',\n')}
     if (MASK.selectors.length || MASK.patterns.length) await ctx.addInitScript(${maskInit.toString()}, MASK);
     ctx.setDefaultTimeout(8000); // 없는 요소를 오래 기다리지 않는다 — MCP 호출 시간 한도를 넘으면 브라우저가 닫힌다
     const p = await ctx.newPage();
+    // 이 클립이 지나간 페이지 (scenes.mjs 가 보여 준다 — 앱 코드가 바뀌면 어느 클립을 다시 찍을지 고르는 데 쓴다)
+    const paths = [];
+    p.on('framenavigated', (f) => { if (f === p.mainFrame()) { try { const u = new URL(f.url()); if (u.origin === ORIGIN && !paths.includes(u.pathname)) paths.push(u.pathname); } catch {} } });
     // 녹화 영상은 페이지가 처음 그려질 때 시작한다 (빈 about:blank 는 그려지지 않아, 첫 이동이 느리면 영상 시계가 늦게 출발한다).
     // 곧바로 어두운 빈 화면을 그려 영상 시작 = t0 으로 맞춘다 — 자막 · 멈춤 · 확대 시각이 화면과 어긋나지 않게
     const t0 = Date.now();
     await p.setContent('<html style="background:#0f172a;height:100%"></html>').catch(() => {});
+    const seenLayout = new Set();
     const marks = []; const R = []; const caps = []; const shots = []; const zooms = []; const holds = [];
     const now = () => (Date.now() - t0) / 1000;
     // 선명 모드: 장면이 도는 동안 2배 해상도 사진을 쉬지 않고 찍는다 (찍기 시작한 시각을 남긴다 — frames.mjs 가 그 시각대로 붙인다)
@@ -168,9 +184,18 @@ ${clips.join(',\n')}
     const cap = async (html) => { if (p.url() === 'about:blank') await p.goto(BASE); html = hide(html); caps.push({ at: now(), text: html }); if (DOMCAP) await p.evaluate((h) => sessionStorage.setItem('__cap', h), html).catch(() => {}); await H(250); };
     const rule = async (id, text) => { marks.push({ id, text, at: now() }); await cap('<b style="color:#fbbf24">' + id + '</b> · ' + text); await H(900); };
     const done = async (id, pass, detail = '') => {
-      detail = hide(detail); R.push({ id, pass: !!pass, detail: String(detail) });
+      // 화면 문제 자동 검사 — 판정 순간의 화면 (앞 장면에서 알린 것은 빼고)
+      const issues = LAYOUT === 'off' ? [] : freshIssues(seenLayout, await p.evaluate(scanLayout, LAYOUT_OPT).catch(() => []));
+      if (LAYOUT === 'fail' && issues.length) { pass = false; detail = (detail ? detail + ' · ' : '') + '화면 문제 ' + issues.length + '개'; }
+      detail = hide(detail); R.push({ id, pass: !!pass, detail: String(detail), ...(issues.length ? { layout: issues.map((x) => ({ kind: x.kind, where: hide(x.where), detail: hide(x.detail) })) } : {}) });
       if (!pass) { const f = clip.name + '-' + id + '-fail.png'; await p.screenshot({ path: OUT + f }).catch(() => {}); shots.push(f); }
       await cap((pass ? '✅' : '❌') + ' <b>' + id + '</b> ' + (pass ? '통과' : '실패') + (detail ? ' · ' + detail : '')); await H(1400);
+      if (issues.length) {
+        // 문제 자리에 빨간 점선 — 보는 사람이 어디인지 알게
+        await p.evaluate(([bs, ms]) => { for (const b of bs) { if (!b) continue; const d = document.createElement('div'); d.dataset.vqa = '1'; d.style.cssText = 'position:fixed;left:' + (b.x - 4) + 'px;top:' + (b.y - 4) + 'px;width:' + (b.w + 8) + 'px;height:' + (b.h + 8) + 'px;border:3px dashed #ef4444;border-radius:6px;background:rgba(239,68,68,.08);z-index:2147483645;pointer-events:none'; document.body.appendChild(d); setTimeout(() => d.remove(), ms); } }, [issues.map((x) => x.box), FAST ? 700 : 2000]).catch(() => {});
+        await W(120);
+        await cap('⚠ <b>' + id + '</b> 화면 문제 · ' + issues.map((x) => x.kind).filter((k, i, a) => a.indexOf(k) === i).join(' · ')); await H(1600);
+      }
     };
     // 커서가 누를 곳으로 미끄러져 간 뒤(0.35초, 실제로 보여야 하는 움직임) 누른다. 누른 뒤 화면이 반응하는 시간은 실제로 기다린다
     const click = async (loc) => {
@@ -200,14 +225,18 @@ ${clips.join(',\n')}
     }
     await stopShooting();
     // 결과를 저장소에 넣고 storageState 로 파일에 내보낸다 (녹화 코드는 파일을 직접 쓸 수 없다)
+    const visited = [...paths]; // 결과를 저장하려고 앱 주소로 돌아가는 것은 빼고
     if (!p.url().startsWith(ORIGIN)) await p.goto(BASE).catch(() => {});
-    await p.evaluate((r) => localStorage.setItem('__e2e_result', JSON.stringify(r)), { R, marks, caps, error, shots, zooms, holds, vw: clip.w, vh: clip.h, dpr: SHARP ? 2 : 1, frames: SHARP ? frames : undefined, fend: SHARP ? fend : undefined }).catch(() => {});
+    await p.evaluate((r) => localStorage.setItem('__e2e_result', JSON.stringify(r)), { R, marks, caps, error, shots, zooms, holds, hash: clip.hash, paths: visited, vw: clip.w, vh: clip.h, dpr: SHARP ? 2 : 1, frames: SHARP ? frames : undefined, fend: SHARP ? fend : undefined }).catch(() => {});
+    // 내보내는 파일에는 결과 · 넘길 데이터만 — 로그인 쿠키 · 토큰은 남기지 않는다
+    await ctx.clearCookies().catch(() => {});
+    await p.evaluate((keep) => { for (const k of Object.keys(localStorage)) if (k !== '__e2e_result' && !keep.includes(k)) localStorage.removeItem(k); }, KEEP).catch(() => {});
     const st = await ctx.storageState({ path: OUT + clip.name + '.storage.json' });
     const ls = (st.origins.find((o) => o.origin === ORIGIN) || { localStorage: [] }).localStorage;
     state = Object.fromEntries(ls.filter((x) => KEEP.includes(x.name)).map((x) => [x.name, x.value]));
     await ctx.close();
     if (!SHARP) await p.video().saveAs(OUT + clip.name + '.webm');
-    summary.push({ clip: clip.name, scenes: R.map((r) => r.id + (r.pass ? ' ✅' : ' ❌')).join(' '), error, ...(SHARP ? { frames: frames.length, fps: +(frames.length / Math.max(fend, 0.1)).toFixed(1) } : {}) });
+    summary.push({ clip: clip.name, scenes: R.map((r) => r.id + (r.pass ? ' ✅' : ' ❌') + (r.layout ? ' ⚠' : '')).join(' '), error, layout: R.flatMap((r) => (r.layout || []).map((x) => r.id + ': ' + x.kind + ' · ' + x.where)), ...(SHARP ? { frames: frames.length, fps: +(frames.length / Math.max(fend, 0.1)).toFixed(1) } : {}) });
   }
   return summary;
 }

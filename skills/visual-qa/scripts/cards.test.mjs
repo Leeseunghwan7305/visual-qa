@@ -19,3 +19,10 @@ test('outroLines: 8개까지 보이고 나머지는 「외 N개」', () => {
   assert.equal(lines.filter((l) => l.includes('장면')).length, 8)
   assert.ok(lines.some((l) => l.includes('외 3개')))
 })
+
+test('emojiFont: Windows 는 기호 글꼴로 바꿔 그리고, 다른 곳은 뺀다 (✅ 처리된 색 점은 그대로)', async () => {
+  const { emojiFont } = await import('./cards.mjs')
+  assert.equal(emojiFont('☕ 버튼', 'Malgun Gothic', 'win32'), String.raw`{\fnSegoe UI Symbol}☕{\fnMalgun Gothic} 버튼`)
+  assert.equal(emojiFont('📱 토스', 'X', 'darwin'), ' 토스')
+  assert.equal(emojiFont('● 통과', 'X', 'win32'), '● 통과')
+})
