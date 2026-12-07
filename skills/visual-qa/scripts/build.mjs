@@ -15,6 +15,7 @@ import { execFileSync } from 'node:child_process'
 import { writePage } from './page.mjs'
 import { zoomFilter, zoomPlan } from './zoom.mjs'
 import { holdFilter, timeMap } from './holds.mjs'
+import { clipVideo, hasClip } from './frames.mjs'
 
 const [dir, ...rest] = process.argv.slice(2)
 const opt = {}
@@ -85,7 +86,7 @@ const assTime = (t) => {
 }
 
 // 1) 클립 결과 꺼내기 (storage.json → 판정 · 자막 시각)
-const clips = scene.clips.map((c) => c.name).filter((n) => fs.existsSync(path.join(work, n + '.webm')))
+const clips = scene.clips.map((c) => c.name).filter((n) => hasClip(work, n))
 if (!clips.length) throw new Error('녹화된 클립이 없습니다 — wrap.mjs 로 만든 실행 파일을 먼저 돌려 주세요: ' + work)
 const meta = {}
 for (const c of clips) {
@@ -95,9 +96,11 @@ for (const c of clips) {
   meta[c] = raw ? JSON.parse(raw) : { R: [], marks: [], caps: [], error: '결과를 찾지 못함', shots: [] }
   fs.writeFileSync(path.join(work, c + '.json'), JSON.stringify(meta[c], null, 1), 'utf8')
 }
+// 클립 영상 — 보통은 <clip>.webm, 선명 모드면 2배 해상도 사진 묶음으로 만든 영상 (frames.mjs)
+const video = Object.fromEntries(clips.map((c) => [c, clipVideo(FF, work, c, meta[c])]))
 
 // 2) 크기 — 첫 클립 비율로 1920(작게: 1280) 폭. 다른 크기의 클립(휴대폰)은 가운데에 놓는다
-const [W0, H0] = probe(['-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', path.join(work, clips[0] + '.webm')]).split(',').map(Number)
+const [W0, H0] = probe(['-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', video[clips[0]]]).split(',').map(Number)
 const LONG = small ? 1280 : 1920
 const even = (n) => Math.ceil(n / 2) * 2
 const TW = W0 >= H0 ? LONG : even(W0 * LONG / H0)
@@ -117,7 +120,7 @@ for (const c of clips) {
   const mp4 = c + '.mp4'
   const m = meta[c]
   // 이 클립 크기 → 결과 틀 안에 맞춘 크기 (휴대폰 클립은 가운데에, 둘레는 배경색)
-  const [vw, vh] = m.vw && m.vh ? [m.vw, m.vh] : probe(['-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', path.join(work, c + '.webm')]).split(',').map(Number)
+  const [vw, vh] = m.vw && m.vh ? [m.vw, m.vh] : probe(['-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', video[c]]).split(',').map(Number)
   const sf = Math.min(TW / vw, TH / vh)
   const fw = Math.floor((vw * sf) / 2) * 2, fh = Math.floor((vh * sf) / 2) * 2
   // 빠른 녹화의 멈춤 표시 → 그 순간 화면을 늘린다 (holds.mjs). 모든 시각은 늘린 영상 기준(hm)으로 옮긴다
@@ -126,7 +129,7 @@ for (const c of clips) {
   const fit = zoomFilter(plan, vw, vh, fw, fh) || `scale=${fw}:${fh}:flags=lanczos`
   zoomCount += plan.length
   // 멈춤 → 확대(늘린 시각 기준) → 배속 (setpts) — 자막 · 장 시각도 atS(hm()) 로 같이 옮긴다
-  run(['-i', c + '.webm', '-vf', `${holdFilter(m.holds)},${fit},pad=${TW}:${TH}:(ow-iw)/2:(oh-ih)/2:color=${BG},setsar=1${SPEED !== 1 ? `,setpts=PTS/${SPEED},fps=25` : ''}`, ...enc, mp4])
+  run(['-i', video[c], '-vf', `${holdFilter(m.holds)},${fit},pad=${TW}:${TH}:(ow-iw)/2:(oh-ih)/2:color=${BG},setsar=1${SPEED !== 1 ? `,setpts=PTS/${SPEED},fps=25` : ''}`, ...enc, mp4])
   const d = dur(path.join(work, mp4))
   const at = (t) => atS(hm(t))
   const cs = m.caps || []

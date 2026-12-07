@@ -1,6 +1,6 @@
 // 장면 폴더(scene.json + clipN.body.js)를 녹화 코드 하나로 묶는다 — Playwright MCP browser_run_code_unsafe 의 filename 으로 넘겨 한 번에 실행.
 //
-//   node wrap.mjs <장면폴더> [--only clip2,clip3] [--work 작업폴더] [--run-dir 폴더] [--domcap on] [--base 주소] [--tag before|after]
+//   node wrap.mjs <장면폴더> [--only clip2,clip3] [--work 작업폴더] [--run-dir 폴더] [--domcap on] [--base 주소] [--tag before|after] [--sharp on]
 //
 // - 클립을 순서대로 하나씩 녹화한다 (동시에 돌리지 않는다). 앞 클립의 브라우저 저장소 데이터(scene.json 의 keep 키)를 다음 클립에 넘긴다
 // - --only 면 그 클립만 다시 찍는다. 앞 클립 데이터는 작업폴더에 남은 <앞 클립>.storage.json 에서 가져온다
@@ -12,6 +12,8 @@
 // - 자막은 화면에 띄우지 않고 시각만 남긴다 (build.mjs 가 조립 때 선명하게 입힌다). --domcap on 이면 화면에도 띄운다
 // - 빠른 녹화(기본): 자막 · 판정 · 강조처럼 보는 사람을 위한 멈춤은 실제로 기다리지 않고 「멈춤 표시(holds)」만 남긴다 → build · compare 가
 //   그 화면을 늘려 붙인다 (녹화 시간 약 절반). 예전처럼 실제로 기다리려면 --fast off 또는 scene.json "fast": false
+// - 선명 모드(--sharp on 또는 scene.json "sharp": true): Playwright 녹화 대신 2배 해상도 스크린샷을 이어 찍는다 (<clip>.frames/).
+//   글자 · 1px 선이 또렷하고 확대한 곳도 선명하다. 대신 초당 10~15장이라 빠른 애니메이션은 조금 끊겨 보인다 (frames.mjs 가 영상으로 만든다)
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -65,6 +67,7 @@ const code = `async (page) => {
   const KEEP = ${JSON.stringify(keep)};
   const DOMCAP = ${opt.domcap === 'on'};
   const FAST = ${opt.fast !== 'off' && scene.fast !== false};
+  const SHARP = ${opt.sharp ? opt.sharp === 'on' : scene.sharp === true};
   const MASK = ${JSON.stringify(mask)};
   const hide = (s) => (${hideText.toString()})(s, MASK.patterns);
   const CLIPS = [
@@ -75,7 +78,7 @@ ${clips.join(',\n')}
   const summary = [];
   for (const clip of CLIPS) {
     if (clip.fresh) state = null; // scene.json 에서 fresh: true 면 앞 클립 데이터를 이어받지 않는다
-    const ctx = await browser.newContext({ viewport: { width: clip.w, height: clip.h }, recordVideo: { dir: OUT + 'raw', size: { width: clip.w, height: clip.h } }, locale: ${JSON.stringify(scene.locale || 'ko-KR')} });
+    const ctx = await browser.newContext({ viewport: { width: clip.w, height: clip.h }, ...(SHARP ? { deviceScaleFactor: 2 } : { recordVideo: { dir: OUT + 'raw', size: { width: clip.w, height: clip.h } } }), locale:${JSON.stringify(scene.locale || 'ko-KR')} });
     await ctx.addInitScript((st) => {
       try { if (st && !sessionStorage.getItem('__restored')) { for (const [k, v] of Object.entries(st)) localStorage.setItem(k, v); sessionStorage.setItem('__restored', '1'); } } catch {}
       const css = 'position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:2147483647;background:rgba(15,23,42,.9);color:#fff;padding:12px 22px;border-radius:14px;font:600 19px "Pretendard","Malgun Gothic",sans-serif;max-width:92vw;text-align:center;pointer-events:none;line-height:1.45';
@@ -120,6 +123,16 @@ ${clips.join(',\n')}
     await p.setContent('<html style="background:#0f172a;height:100%"></html>').catch(() => {});
     const marks = []; const R = []; const caps = []; const shots = []; const zooms = []; const holds = [];
     const now = () => (Date.now() - t0) / 1000;
+    // 선명 모드: 장면이 도는 동안 2배 해상도 사진을 쉬지 않고 찍는다 (찍기 시작한 시각을 남긴다 — frames.mjs 가 그 시각대로 붙인다)
+    const frames = []; let shooting = SHARP, fend = 0;
+    const shooter = SHARP ? (async () => {
+      while (shooting) {
+        const t = now();
+        const ok = await p.screenshot({ path: OUT + clip.name + '.frames/' + String(frames.length + 1).padStart(6, '0') + '.jpg', type: 'jpeg', quality: 90, caret: 'initial', timeout: 500 }).then(() => true, () => false);
+        if (ok) frames.push(t); else await new Promise((r) => setTimeout(r, 30));
+      }
+    })() : null;
+    const stopShooting = async () => { if (!shooter) return; shooting = false; await shooter; fend = now(); };
     // 진행 중인 요청 (오래 걸리는 연결 — 실시간 알림 · 웹소켓 — 은 3초 지나면 세지 않는다)
     const inflight = new Map();
     p.on('request', (r) => { if (!['eventsource', 'websocket'].includes(r.resourceType())) inflight.set(r, Date.now()); });
@@ -185,15 +198,16 @@ ${clips.join(',\n')}
       const f = clip.name + '-error.png'; await p.screenshot({ path: OUT + f }).catch(() => {}); shots.push(f);
       await cap('❌ 장면 도중 멈춤 · ' + error.slice(0, 80)).catch(() => {}); await W(1500);
     }
+    await stopShooting();
     // 결과를 저장소에 넣고 storageState 로 파일에 내보낸다 (녹화 코드는 파일을 직접 쓸 수 없다)
     if (!p.url().startsWith(ORIGIN)) await p.goto(BASE).catch(() => {});
-    await p.evaluate((r) => localStorage.setItem('__e2e_result', JSON.stringify(r)), { R, marks, caps, error, shots, zooms, holds, vw: clip.w, vh: clip.h }).catch(() => {});
+    await p.evaluate((r) => localStorage.setItem('__e2e_result', JSON.stringify(r)), { R, marks, caps, error, shots, zooms, holds, vw: clip.w, vh: clip.h, dpr: SHARP ? 2 : 1, frames: SHARP ? frames : undefined, fend: SHARP ? fend : undefined }).catch(() => {});
     const st = await ctx.storageState({ path: OUT + clip.name + '.storage.json' });
     const ls = (st.origins.find((o) => o.origin === ORIGIN) || { localStorage: [] }).localStorage;
     state = Object.fromEntries(ls.filter((x) => KEEP.includes(x.name)).map((x) => [x.name, x.value]));
     await ctx.close();
-    await p.video().saveAs(OUT + clip.name + '.webm');
-    summary.push({ clip: clip.name, scenes: R.map((r) => r.id + (r.pass ? ' ✅' : ' ❌')).join(' '), error });
+    if (!SHARP) await p.video().saveAs(OUT + clip.name + '.webm');
+    summary.push({ clip: clip.name, scenes: R.map((r) => r.id + (r.pass ? ' ✅' : ' ❌')).join(' '), error, ...(SHARP ? { frames: frames.length, fps: +(frames.length / Math.max(fend, 0.1)).toFixed(1) } : {}) });
   }
   return summary;
 }

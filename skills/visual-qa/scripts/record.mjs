@@ -1,6 +1,6 @@
 // 녹화를 Playwright MCP 없이 직접 돌린다 — MCP 브라우저를 다른 세션이 쓰고 있거나(「Browser is already in use」) MCP 가 없을 때.
 //
-//   node record.mjs <장면폴더> [--only clip2,clip3] [--base 주소] [--tag before|after] [--headed on] [--pw-root 폴더]
+//   node record.mjs <장면폴더> [--only clip2,clip3] [--base 주소] [--tag before|after] [--sharp on] [--headed on] [--pw-root 폴더]
 //
 // - wrap.mjs 가 만드는 것과 같은 녹화 코드를 새 브라우저에서 실행한다. 결과(녹화본 · storage.json)도 같은 작업 폴더에 남아서 build.mjs · compare.mjs 를 그대로 쓴다
 // - 따로 띄운 브라우저라 다른 세션의 MCP 브라우저와 부딪히지 않고, MCP 호출 시간 한도도 없다
@@ -29,7 +29,7 @@ const pwPath = found.path
 
 // 1) wrap.mjs 로 같은 녹화 코드를 만든다 (실행 파일은 작업 폴더 밖 임시 위치에)
 const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'visual-qa-run-'))
-const pass = ['only', 'base', 'tag', 'work', 'domcap', 'fast'].flatMap((k) => (opt[k] ? ['--' + k, opt[k]] : []))
+const pass = ['only', 'base', 'tag', 'work', 'domcap', 'fast', 'sharp'].flatMap((k) => (opt[k] ? ['--' + k, opt[k]] : []))
 const w = spawnSync(process.execPath, [path.join(here, 'wrap.mjs'), dir, ...pass, '--run-dir', runDir], { encoding: 'utf8' })
 if (w.status !== 0) { console.error(w.stderr || w.stdout); process.exit(1) }
 const info = JSON.parse(w.stdout)

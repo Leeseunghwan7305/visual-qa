@@ -20,6 +20,7 @@
 - **확인하는 곳을 확대** — `look()` 한 곳으로 영상이 부드럽게 확대됐다가 돌아옴 (화면 녹화 앱의 자동 확대처럼, 녹화 중 화면은 그대로)
 - **실패하면 그 순간 사진** — ❌ 장면은 스크린샷이 같이 남음
 - **메신저용 작은 파일** — `--small on`
+- **선명 모드** — `--sharp on` · 「선명하게 찍어줘」: 2배 해상도로 찍어 작은 글씨 · 1px 선 · 확대한 곳까지 또렷 (빠른 애니메이션은 조금 끊김)
 - **보기 페이지** — 영상 옆에 HTML 한 장: 장면 목록을 누르면 그 장면부터 재생 · 판정 · 확인한 값 · ❌ 사진
 - **눌러서 장면 만들기** — 앱을 직접 눌러 보면(Playwright codegen) 그 동작이 장면 초안이 됨. 녹화 창에서 찍은 「확인」 하나가 장면 하나
 - **MCP 없이 녹화** — 따로 띄운 브라우저에서 찍어 MCP 호출 시간 한도 · 다른 세션 브라우저와 부딪히지 않음
@@ -136,7 +137,7 @@ await done('S1', (await items.count()) === 1, '할 일 1개');
 |---|---|
 | `scripts/test.mjs <장면폴더>` | 장면을 Playwright 테스트로 실행 · 장면별 결과 JSON. `--emit <파일>` 로 CI용 테스트 파일 생성 |
 | `scripts/repair.mjs <장면폴더>` | 요소를 못 찾아 깨진 장면의 고침 제안 (`--apply on` 으로 적용, `--run on` 이면 검사부터) |
-| `scripts/record.mjs <장면폴더>` | 녹화 (따로 띄운 브라우저 — 기본). `--tag before|after --base <주소>` 로 전후 비교용 |
+| `scripts/record.mjs <장면폴더>` | 녹화 (따로 띄운 브라우저 — 기본). `--tag before|after --base <주소>` 로 전후 비교용, `--sharp on` 선명 모드 |
 | `scripts/scene-new.mjs <장면폴더> --base <주소> --codegen on` | 직접 눌러 장면 초안 만들기 (`--from <codegen.js>` 로 바꾸기만) |
 | `scripts/runtime.mjs [install]` | 쓸 Playwright 찾기 · 사용자 폴더에 전용 설치 |
 | `scripts/doctor.mjs` | 준비물 확인 · 운영체제별 설치 명령 |

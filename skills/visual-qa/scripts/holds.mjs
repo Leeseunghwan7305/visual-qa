@@ -43,7 +43,7 @@ export function holdFilter(holds) {
 /** 멈춤을 입힌 클립 파일 (compare.mjs 처럼 구간을 잘라 쓰는 곳용). 멈춤이 없으면 원본 그대로. 원본보다 새 파일이 있으면 다시 만들지 않는다 */
 export function heldFile(ff, webm, holds) {
   if (!frames(holds).length) return webm
-  const out = webm.replace(/\.webm$/, '.held.mp4')
+  const out = webm.replace(/\.[^.\\/]+$/, '.held.mp4') // .webm · 선명 모드 .sharp.mkv 모두
   if (fs.existsSync(out) && fs.statSync(out).mtimeMs >= fs.statSync(webm).mtimeMs) return out
   execFileSync(ff, ['-y', '-loglevel', 'error', '-i', webm, '-vf', holdFilter(holds), '-r', String(FPS), '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '12', '-pix_fmt', 'yuv420p', '-an', out],
     { cwd: path.dirname(webm), stdio: ['ignore', 'pipe', 'pipe'] })

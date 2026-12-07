@@ -18,6 +18,7 @@ import { execFileSync } from 'node:child_process'
 import { writePage } from './page.mjs'
 import { heldFile, timeMap } from './holds.mjs'
 import { diffBoxes, grayFrame } from './diff.mjs'
+import { clipVideo, hasClip } from './frames.mjs'
 
 const [dir, ...rest] = process.argv.slice(2)
 const opt = {}
@@ -88,14 +89,14 @@ const assEsc = (s) => strip(s).replace(/[{}]/g, '').replace(/\r?\n/g, ' ')
 function load(w) {
   const out = {}
   for (const c of scene.clips) {
-    const webm = path.join(w, c.name + '.webm')
     const st = path.join(w, c.name + '.storage.json')
-    if (!fs.existsSync(webm) || !fs.existsSync(st)) continue
+    if (!hasClip(w, c.name) || !fs.existsSync(st)) continue
     const ls = (JSON.parse(fs.readFileSync(st, 'utf8')).origins || []).flatMap((o) => o.localStorage || [])
     const raw = ls.find((x) => x.name === '__e2e_result')?.value
     const m = raw ? JSON.parse(raw) : { R: [], marks: [], error: '결과를 찾지 못함' }
     // 빠른 녹화의 멈춤을 입힌 파일 · 늘린 시각 (holds.mjs)
-    const video = heldFile(FF, webm, m.holds)
+    // 선명 모드면 사진 묶음으로 만든 영상 (frames.mjs)
+    const video = heldFile(FF, clipVideo(FF, w, c.name, m), m.holds)
     const hm = timeMap(m.holds)
     const d = dur(video)
     const byId = Object.fromEntries((m.R || []).map((r) => [r.id, r]))
@@ -110,7 +111,7 @@ function load(w) {
         pass: !!byId[x.id]?.pass, detail: strip(byId[x.id]?.detail || (m.error && !byId[x.id] ? '도중 멈춤' : '')),
       }
     })
-    out[c.name] = { webm: video, d, scenes, error: m.error, vw: m.vw, vh: m.vh }
+    out[c.name] = { webm: video, d, scenes, error: m.error, vw: m.vw, vh: m.vh, dpr: m.dpr || 1 }
   }
   return out
 }
@@ -132,7 +133,8 @@ const CRF = small ? '28' : '20'
 const enc = ['-r', '25', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'medium', '-crf', CRF, '-an']
 const CARD = 3
 // 달라진 곳 테두리 (분홍 — 확인 강조의 주황과 구분) — 판정 순간(from 초)부터 장면 끝까지
-const boxF = (boxes, from, th) => boxes.map((q) => `drawbox=x=${q.x}:y=${q.y}:w=${q.w}:h=${q.h}:color=0xec4899@0.95:t=${th}:enable='gte(t,${Math.max(0, from).toFixed(2)})',`).join('')
+// 테두리는 원본 영상에 그린다 — 좌표는 화면(CSS px) 기준이라 선명 모드(2배 해상도) 영상이면 k 배
+const boxF = (boxes, from, th, k = 1) => boxes.map((q) => `drawbox=x=${q.x * k}:y=${q.y * k}:w=${q.w * k}:h=${q.h * k}:color=0xec4899@0.95:t=${th}:enable='gte(t,${Math.max(0, from).toFixed(2)})',`).join('')
 const panel = (inp, L, out, pre = '') =>
   `[${inp}:v]${pre}fps=25,scale=${PW - GAP * 2}:${PH}:force_original_aspect_ratio=decrease:flags=lanczos,pad=${PW}:${PH}:(ow-iw)/2:(oh-ih)/2:color=${BG},setsar=1,tpad=stop_mode=clone:stop_duration=${L.toFixed(2)},trim=duration=${L.toFixed(2)},setpts=PTS-STARTPTS[${out}]`
 
@@ -152,9 +154,9 @@ for (const c of scene.clips) {
     const lb = bs ? (bs.pass ? bs.end - bs.start : Math.min(bs.end - bs.start, la + 2)) : 0
     const L = Math.max(la, lb, 2)
     const f = `seg${++n}.mp4`
-    // 판정 순간의 두 화면을 비교해 달라진 곳을 찾는다 (크기가 같은 녹화끼리만 — 휴대폰 ↔ 데스크톱은 비교하지 않음)
+    // 판정 순간의 두 화면을 비교해 달라진 곳을 찾는다 (크기 · 화질이 같은 녹화끼리만 — 휴대폰 ↔ 데스크톱, 보통 ↔ 선명 모드는 글자 테두리까지 달라 보여 비교하지 않음)
     let diff = null
-    if (bs && DIFF && a.vw && a.vw === b.vw && a.vh === b.vh) {
+    if (bs && DIFF && a.vw && a.vw === b.vw && a.vh === b.vh && a.dpr === b.dpr) {
       const ta = s.verdict ?? s.end - 0.2, tb = bs.verdict ?? bs.end - 0.2
       const dw = Math.round(a.vw / 2), dh = Math.round(a.vh / 2) // 반 크기로 재고, 좌표는 두 배
       try {
@@ -163,8 +165,8 @@ for (const c of scene.clips) {
       } catch { diff = null }
     }
     const th = Math.max(3, Math.round((a.vw || 1280) / 300))
-    const preA = diff?.boxes.length ? boxF(diff.boxes, diff.ta, th) : ''
-    const preB = diff?.boxes.length ? boxF(diff.boxes, diff.tb, th) : ''
+    const preA = diff?.boxes.length ? boxF(diff.boxes, diff.ta, th * a.dpr, a.dpr) : ''
+    const preB = diff?.boxes.length ? boxF(diff.boxes, diff.tb, th * b.dpr, b.dpr) : ''
     const args = ['-ss', s.start.toFixed(2), '-t', la.toFixed(2), '-i', a.webm]
     if (bs) args.push('-ss', bs.start.toFixed(2), '-t', lb.toFixed(2), '-i', b.webm)
     else args.push('-f', 'lavfi', '-t', L.toFixed(2), '-i', `color=c=0x1e293b:s=${PW}x${PH}:r=25`)
@@ -235,4 +237,5 @@ console.log(JSON.stringify({
   mp4: out, page, mb: +(fs.statSync(out).size / 1e6).toFixed(1), seconds: Math.round(total), scenes: rows.length,
   changed: changed.map((r) => `${r.id} ${r.before ? (r.before.pass ? '✅' : '❌') : '없음'} → ${r.after.pass ? '✅' : '❌'}${r.spots ? ' · ' + spotText(r) : ''}`),
   nowFailed: nowFail.map((r) => r.id), chapters: path.join(work, 'chapters.txt'),
+  ...(Object.keys(after).some((k) => before[k] && before[k].dpr !== after[k].dpr) ? { warning: '바뀌기 전 · 지금 중 한쪽만 선명 모드로 찍혀 「달라진 곳」 비교를 건너뜀 — 둘 다 같은 모드로 찍어 주세요' } : {}),
 }, null, 1))
