@@ -1,6 +1,6 @@
 // 녹화한 클립을 이어 붙여 MP4 하나를 만든다 — 시작 화면 · 장면 자막(글꼴로 선명하게) · 끝 요약 · 장(chapter).
 //
-//   node build.mjs <장면폴더> [--work 작업폴더] [--out 폴더] [--small on] [--zoom off] [--zoom-max 2.2] [--speed 1.5]
+//   node build.mjs <장면폴더> [--work 작업폴더] [--out 폴더] [--small on] [--zoom off] [--zoom-max 2.2] [--speed 1.5] [--page on]
 //
 // - 클립 순서 · 제목은 장면폴더의 scene.json 에서 읽는다
 // - 결과(판정 · 자막 시각)는 wrap.mjs 가 남긴 <clip>.storage.json 에서 꺼낸다
@@ -16,6 +16,7 @@ import { writePage } from './page.mjs'
 import { zoomFilter, zoomPlan } from './zoom.mjs'
 import { holdFilter, timeMap } from './holds.mjs'
 import { clipVideo, hasClip } from './frames.mjs'
+import { cardFile, introLines, outroLines, emojiToDot } from './cards.mjs'
 
 const [dir, ...rest] = process.argv.slice(2)
 const opt = {}
@@ -112,7 +113,7 @@ const CARD = 3 // 시작 · 끝 화면 길이(초)
 
 // 3) 시작 화면 + 클립 + 끝 화면을 같은 형식으로
 const parts = []; const scenes = []; const caps = []; const titles = []
-const card = (file) => { run(['-f', 'lavfi', '-i', `color=c=${BG}:s=${TW}x${TH}:d=${CARD}`, ...enc, file]); return file }
+const card = (file) => cardFile(FF, run, enc, file, TW, TH, CARD)
 parts.push(card('intro.mp4'))
 let offset = CARD
 let zoomCount = 0
@@ -148,9 +149,13 @@ const total = offset + CARD
 const passN = scenes.filter((s) => s.pass).length
 const failed = scenes.filter((s) => !s.pass)
 const day = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10)
-titles.push({ start: 0, end: CARD, text: `${title}\\N{\\fs${Math.round(TH * 0.03)}\\c&HCBD5E1&}${day} · 장면 ${scenes.length}개` })
-titles.push({ start: offset, end: total, text: `${failed.length ? '{\\c&H6B6BF8&}' : '{\\c&H8BE0A6&}'}${passN} / ${scenes.length} 통과{\\c&HFFFFFF&}` +
-  (failed.length ? `\\N{\\fs${Math.round(TH * 0.03)}}❌ ${failed.map((s) => s.id).join(' · ')}` : `\\N{\\fs${Math.round(TH * 0.03)}\\c&HCBD5E1&}${title}`) })
+// 시작 화면: 종류 · 제목 · 날짜 / 끝 화면: 큰 결과 + 장면별 한 줄 (cards.mjs)
+for (const text of introLines(TW, TH, { kicker: '화면 검증 · E2E', title, sub: `${day}  ·  장면 ${scenes.length}개` })) titles.push({ start: 0, end: CARD, text })
+for (const text of outroLines(TW, TH, {
+  head: `${passN} / ${scenes.length} 통과`, ok: !failed.length,
+  sub: failed.length ? `실패한 장면 ${failed.length}개 — ${failed.map((s) => s.id).join(' · ')}` : `${title} · 모든 장면 통과`,
+  items: scenes.map((s) => ({ pass: s.pass, id: s.id, text: s.text, note: s.pass ? '' : s.detail })),
+})) titles.push({ start: offset, end: total, text })
 
 // 4) 이어 붙이기
 fs.writeFileSync(path.join(work, 'list.txt'), parts.map((p) => `file '${p}'\n`).join(''), 'utf8')
@@ -159,16 +164,17 @@ run(['-f', 'concat', '-safe', '0', '-i', 'list.txt', '-c', 'copy', 'joined.mp4']
 // 5) 자막(ASS, 화면에 입힘) · 끌 수 있는 자막 트랙(SRT) · 장
 const YELLOW = '{\\c&H24BFFB&}'; const WHITE = '{\\c&HFFFFFF&}'
 const assText = (html) => String(html).replace(/<b style="color:#fbbf24">(.*?)<\/b>/g, (_, t) => YELLOW + t + WHITE).replace(/<[^>]+>/g, '').replace(/\r?\n/g, ' ')
+const capText = (html) => emojiToDot(assText(html)) // ✅ ❌ 는 글꼴에 따라 빈 네모로 나와서 색 점으로
 const fsz = Math.round(TH * 0.036)
 const ass = [
   '[Script Info]', 'ScriptType: v4.00+', `PlayResX: ${TW}`, `PlayResY: ${TH}`, 'WrapStyle: 0', '',
   '[V4+ Styles]',
   'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
-  `Style: Cap,${FONT},${fsz},&H00FFFFFF,&H00FFFFFF,&H302A170F,&H302A170F,1,0,0,0,100,100,0,0,3,${Math.round(fsz * 0.45)},0,2,80,80,${Math.round(TH * 0.035)},1`,
+  `Style: Cap,${FONT},${fsz},&H00FFFFFF,&H00FFFFFF,&H00271A12,&H00271A12,1,0,0,0,100,100,0,0,3,${Math.round(fsz * 0.45)},0,2,80,80,${Math.round(TH * 0.035)},1`,
   `Style: Title,${FONT},${Math.round(TH * 0.06)},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,1,0,0,0,100,100,0,0,1,0,0,5,80,80,0,1`,
   '', '[Events]', 'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
   ...titles.map((t) => `Dialogue: 0,${assTime(t.start)},${assTime(t.end)},Title,,0,0,0,,${t.text}`),
-  ...caps.map((c) => `Dialogue: 0,${assTime(c.start)},${assTime(c.end)},Cap,,0,0,0,,${assText(c.html)}`),
+  ...caps.map((c) => `Dialogue: 0,${assTime(c.start)},${assTime(c.end)},Cap,,0,0,0,,${capText(c.html)}`),
 ]
 fs.writeFileSync(path.join(work, 'burn.ass'), ass.join('\n') + '\n', 'utf8')
 fs.writeFileSync(path.join(work, 'demo.srt'), scenes.map((s, i) => `${i + 1}\n${srtTime(s.start)} --> ${srtTime(s.end)}\n${s.id} ${s.pass ? '✅' : '❌'} ${s.text}\n`).join('\n'), 'utf8')
@@ -187,7 +193,8 @@ fs.copyFileSync(path.join(work, 'demo.mp4'), path.join(outDir, name + '.mp4'))
 const shots = clips.flatMap((c) => meta[c].shots || []).filter((f) => fs.existsSync(path.join(work, f)))
 for (const f of shots) fs.copyFileSync(path.join(work, f), path.join(outDir, `${name}_${f}`))
 // 보기 페이지 — 영상 + 장면 목록(누르면 이동) + 판정 · 확인한 값 · ❌ 사진
-const page = writePage({ dir: outDir, name, video: name + '.mp4', title, day, rows: scenes, total, shots: shots.map((f) => `${name}_${f}`) })
+// 보기 페이지(html)는 원할 때만 — --page on 또는 scene.json "page": true
+const page = (opt.page ? opt.page === 'on' : scene.page === true) ? writePage({ dir: outDir, name, video: name + '.mp4', title, day, rows: scenes, total, shots: shots.map((f) => `${name}_${f}`) }) : undefined
 
 console.log(JSON.stringify({
   mp4: path.join(outDir, name + '.mp4'), page, mb: +(fs.statSync(path.join(outDir, name + '.mp4')).size / 1e6).toFixed(1),

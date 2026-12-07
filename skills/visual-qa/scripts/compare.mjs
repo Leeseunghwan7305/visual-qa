@@ -19,6 +19,7 @@ import { writePage } from './page.mjs'
 import { heldFile, timeMap } from './holds.mjs'
 import { diffBoxes, grayFrame } from './diff.mjs'
 import { clipVideo, hasClip } from './frames.mjs'
+import { cardFile as makeCard, introLines, outroLines, dot } from './cards.mjs'
 
 const [dir, ...rest] = process.argv.slice(2)
 const opt = {}
@@ -139,7 +140,7 @@ const panel = (inp, L, out, pre = '') =>
   `[${inp}:v]${pre}fps=25,scale=${PW - GAP * 2}:${PH}:force_original_aspect_ratio=decrease:flags=lanczos,pad=${PW}:${PH}:(ow-iw)/2:(oh-ih)/2:color=${BG},setsar=1,tpad=stop_mode=clone:stop_duration=${L.toFixed(2)},trim=duration=${L.toFixed(2)},setpts=PTS-STARTPTS[${out}]`
 
 const parts = []; const rows = []; const ass = []
-const cardFile = (f) => { run(['-f', 'lavfi', '-i', `color=c=${BG}:s=${FW}x${FH}:d=${CARD}`, ...enc, f]); return f }
+const cardFile = (f) => makeCard(FF, run, enc, f, FW, FH, CARD) // 시작 · 끝 화면 배경 (cards.mjs)
 parts.push(cardFile('intro.mp4'))
 let t = CARD
 let n = 0
@@ -184,13 +185,14 @@ run(['-f', 'concat', '-safe', '0', '-i', 'list.txt', '-c', 'copy', 'joined.mp4']
 
 // 글자 (ASS) — 색은 &HBBGGRR&
 const C = { white: '&HFFFFFF&', dim: '&HCBD5E1&', yellow: '&H24BFFB&', green: '&H8BE0A6&', red: '&H6B6BF8&', blue: '&HF5A57C&' }
-const mark = (x) => (x === null ? `{\\c${C.dim}}없음` : x.pass ? `{\\c${C.green}}✅` : `{\\c${C.red}}❌`)
+// 판정 표시 — 이모지(✅ ❌)는 글꼴에 따라 빈 네모로 나와서 색 점 + 글자로 (cards.mjs)
+const mark = (x) => (x === null ? `{\\c${C.dim}}없음` : `${dot(x.pass)} ${x.pass ? '통과' : '실패'}`)
 const spotText = (r) => (r.spots === 'whole' ? '화면 전체가 다름' : r.spots ? `화면 ${r.spots}곳 다름` : '')
 const changed = rows.filter((r) => !r.before || r.before.pass !== r.after.pass || r.spots)
 const fs1 = Math.round(FH * 0.034)
 const day = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10)
 const dlg = (st, en, style, text) => ass.push(`Dialogue: 0,${assTime(st)},${assTime(en)},${style},,0,0,0,,${text}`)
-dlg(0, CARD, 'Title', `${assEsc(title)}\\N{\\fs${Math.round(FH * 0.034)}\\c${C.dim}}바뀌기 전 ↔ 지금 · 장면 ${rows.length}개 · ${day}`)
+for (const text of introLines(FW, FH, { kicker: `전후 비교 · ${LB} ↔ ${LA}`, title, sub: `${day}  ·  장면 ${rows.length}개` })) dlg(0, CARD, 'Title', text)
 for (const r of rows) {
   dlg(r.start, r.end, 'LabelL', `${assEsc(LB)}  ${mark(r.before)}`)
   dlg(r.start, r.end, 'LabelR', `${assEsc(LA)}  ${mark(r.after)}`)
@@ -199,12 +201,15 @@ for (const r of rows) {
   const det = r.after.detail ? `{\\c${C.dim}} · ${assEsc(r.after.detail)}` : ''
   dlg(r.start, r.end, 'Cap', `{\\c${C.yellow}}${r.id}{\\c${C.white}} · ${assEsc(r.text)}\\N{\\fs${Math.round(fs1 * 0.8)}}${diff}${det}`)
 }
-const lines = changed.length
-  ? changed.slice(0, 8).map((r) => `{\\c${C.yellow}}${r.id}{\\c${C.white}} ${mark(r.before)}{\\c${C.white}} → ${mark(r.after)}{\\c${C.white}}  ${assEsc(r.text).slice(0, 34)}${r.spots ? `{\\c${C.dim}} · ${spotText(r)}` : ''}`).join('\\N') + (changed.length > 8 ? `\\N… 외 ${changed.length - 8}개` : '')
-  : '달라진 장면 없음 — 판정도 화면도 같음'
 const nowFail = rows.filter((r) => !r.after.pass)
-dlg(t, total, 'Outro', `{\\fs${Math.round(FH * 0.05)}}달라진 장면 ${changed.length}개{\\fs${Math.round(FH * 0.03)}}\\N\\N${lines}` +
-  `\\N\\N{\\c${nowFail.length ? C.red : C.green}}지금 ${rows.length - nowFail.length} / ${rows.length} 통과`)
+// 끝 화면: 달라진 장면 수 + 장면별 「전 → 지금」 (달라진 게 없으면 모든 장면을 「같음」으로)
+const pt = (x) => (x ? (x.pass ? '통과' : '실패') : '없음')
+for (const text of outroLines(FW, FH, {
+  head: changed.length ? `달라진 장면 ${changed.length}개` : '달라진 장면 없음', ok: !nowFail.length,
+  sub: `지금 ${rows.length - nowFail.length} / ${rows.length} 통과${changed.length ? '' : ' · 판정도 화면도 같음'}`,
+  items: (changed.length ? changed : rows).map((r) => ({ pass: r.after.pass, id: r.id, text: r.text,
+    note: changed.length ? [r.before ? `${pt(r.before)} → ${pt(r.after)}` : '새 장면', spotText(r)].filter(Boolean).join(' · ') : '같음' })),
+})) dlg(t, total, 'Title', text)
 
 const head = [
   '[Script Info]', 'ScriptType: v4.00+', `PlayResX: ${FW}`, `PlayResY: ${FH}`, 'WrapStyle: 0', '',
@@ -231,8 +236,9 @@ const name = `${title.replace(/[\\/:*?"<>|]/g, '').replace(/\s+/g, '_')}_전후�
 fs.mkdirSync(outDir, { recursive: true })
 const out = path.join(outDir, name + '.mp4')
 fs.copyFileSync(path.join(work, 'compare.mp4'), out)
-const page = writePage({ dir: outDir, name, video: name + '.mp4', title, day, kind: 'compare', labels: [LB, LA], total,
-  rows: rows.map((r) => ({ id: r.id, text: r.text, start: r.start, pass: r.after.pass, detail: [spotText(r), r.after.detail].filter(Boolean).join(' · '), before: r.before, isNew: !r.before, changedScreen: !!r.spots })) })
+// 보기 페이지(html)는 원할 때만 — --page on 또는 scene.json "page": true
+const page = (opt.page ? opt.page === 'on' : scene.page === true) ? writePage({ dir: outDir, name, video: name + '.mp4', title, day, kind: 'compare', labels: [LB, LA], total,
+  rows: rows.map((r) => ({ id: r.id, text: r.text, start: r.start, pass: r.after.pass, detail: [spotText(r), r.after.detail].filter(Boolean).join(' · '), before: r.before, isNew: !r.before, changedScreen: !!r.spots })) }) : undefined
 console.log(JSON.stringify({
   mp4: out, page, mb: +(fs.statSync(out).size / 1e6).toFixed(1), seconds: Math.round(total), scenes: rows.length,
   changed: changed.map((r) => `${r.id} ${r.before ? (r.before.pass ? '✅' : '❌') : '없음'} → ${r.after.pass ? '✅' : '❌'}${r.spots ? ' · ' + spotText(r) : ''}`),
